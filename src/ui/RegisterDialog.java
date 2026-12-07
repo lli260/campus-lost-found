@@ -4,6 +4,7 @@ import dao.LogDAO;
 import dao.UserDAO;
 import model.User;
 import util.DBUtil;
+import util.Icons;
 import util.Theme;
 
 import javax.swing.*;
@@ -22,74 +23,74 @@ public class RegisterDialog extends JDialog {
 
     public RegisterDialog(JFrame owner) {
         super(owner, "注册新账号", true);
-        setSize(400, 440);
+        setSize(440, 580);
         setLocationRelativeTo(owner);
         setResizable(false);
 
-        JPanel card = Theme.card("填写注册信息");
-        card.setLayout(new GridBagLayout());
-        setContentPane(card);
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(Theme.BG);
+        root.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        setContentPane(root);
 
+        Theme.CardPanel card = new Theme.CardPanel(new BorderLayout(0, 18));
+        card.padding(20, 22);
+        root.add(card, BorderLayout.CENTER);
+
+        JPanel head = new JPanel(new BorderLayout(12, 0));
+        head.setOpaque(false);
+        head.add(Theme.iconBadge("user", Theme.ACCENT, 44), BorderLayout.WEST);
+        JPanel ht = new JPanel();
+        ht.setOpaque(false);
+        ht.setLayout(new BoxLayout(ht, BoxLayout.Y_AXIS));
+        JLabel t = new JLabel("创建新账号");
+        t.setFont(Theme.h2());
+        t.setForeground(Theme.TEXT);
+        JLabel s = new JLabel("带 * 为必填：用户名≥3 字符，密码≥6 位");
+        s.setFont(Theme.small());
+        s.setForeground(Theme.TEXT_SUB);
+        ht.add(t);
+        ht.add(Box.createVerticalStrut(4));
+        ht.add(s);
+        head.add(ht, BorderLayout.CENTER);
+        card.add(head, BorderLayout.NORTH);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
         GridBagConstraints g = new GridBagConstraints();
-        g.insets = new Insets(7, 6, 7, 6);
+        g.insets = new Insets(6, 0, 6, 0);
         g.fill = GridBagConstraints.HORIZONTAL;
+        g.weightx = 1;
         int y = 0;
 
-        g.gridx = 0; g.gridy = y;
-        card.add(label("用户名 *"), g);
-        g.gridx = 1;
-        userField = new JTextField(14);
-        card.add(userField, g);
+        userField = Theme.textField(16);
+        passField = Theme.passwordField(16);
+        passField2 = Theme.passwordField(16);
+        nameField = Theme.textField(16);
+        phoneField = Theme.textField(16);
 
-        g.gridx = 0; g.gridy = ++y;
-        card.add(label("密码 *"), g);
-        g.gridx = 1;
-        passField = new JPasswordField(14);
-        card.add(passField, g);
+        g.gridx = 0; g.gridy = y++;
+        form.add(Theme.field("用户名 *", userField), g);
+        g.gridy = y++;
+        form.add(Theme.field("密码 *", passField), g);
+        g.gridy = y++;
+        form.add(Theme.field("确认密码 *", passField2), g);
+        g.gridy = y++;
+        form.add(Theme.field("姓名", nameField), g);
+        g.gridy = y++;
+        form.add(Theme.field("手机号", phoneField), g);
+        card.add(form, BorderLayout.CENTER);
 
-        g.gridx = 0; g.gridy = ++y;
-        card.add(label("确认密码 *"), g);
-        g.gridx = 1;
-        passField2 = new JPasswordField(14);
-        card.add(passField2, g);
-
-        g.gridx = 0; g.gridy = ++y;
-        card.add(label("姓名"), g);
-        g.gridx = 1;
-        nameField = new JTextField(14);
-        card.add(nameField, g);
-
-        g.gridx = 0; g.gridy = ++y;
-        card.add(label("手机号"), g);
-        g.gridx = 1;
-        phoneField = new JTextField(14);
-        card.add(phoneField, g);
-
-        g.gridx = 0; g.gridy = ++y;
-        g.gridwidth = 2;
         JPanel btns = new JPanel(new GridLayout(1, 2, 10, 0));
         btns.setOpaque(false);
         JButton ok = Theme.primary("注 册");
         ok.addActionListener(e -> doRegister());
         JButton cancel = Theme.ghost("取 消");
         cancel.addActionListener(e -> dispose());
-        btns.add(ok);
         btns.add(cancel);
-        card.add(btns, g);
+        btns.add(ok);
+        card.add(btns, BorderLayout.SOUTH);
 
-        JLabel tip = new JLabel("带 * 为必填：用户名≥3字符，密码≥6位");
-        tip.setFont(Theme.small());
-        tip.setForeground(Theme.TEXT_SUB);
-        g.gridy = ++y;
-        g.insets = new Insets(2, 6, 2, 6);
-        card.add(tip, g);
-    }
-
-    private JLabel label(String text) {
-        JLabel l = new JLabel(text);
-        l.setFont(Theme.bold());
-        l.setForeground(Theme.TEXT);
-        return l;
+        getRootPane().setDefaultButton(ok);
     }
 
     private void doRegister() {

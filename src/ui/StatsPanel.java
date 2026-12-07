@@ -29,26 +29,39 @@ public class StatsPanel extends JPanel implements Refreshable {
 
         JPanel center = new JPanel(new GridLayout(1, 2, 12, 0));
         center.setOpaque(false);
-        center.add(barChart);
-        center.add(lineChart);
+
+        Theme.CardPanel barCard = Theme.card("各类别物品数量分布", "柱状图");
+        barCard.add(barChart, BorderLayout.CENTER);
+        center.add(barCard);
+
+        Theme.CardPanel lineCard = Theme.card("近 6 个月发布趋势", "折线图");
+        lineCard.add(lineChart, BorderLayout.CENTER);
+        center.add(lineCard);
+
         add(center, BorderLayout.CENTER);
     }
 
     @Override public void refresh() {
         try {
             statRow.removeAll();
-            statRow.add(Theme.statCard("物品总数", String.valueOf(itemDAO.countAll()), Theme.ACCENT));
-            statRow.add(Theme.statCard("待认领", String.valueOf(itemDAO.countByStatus("OPEN")), Theme.WARNING));
-            statRow.add(Theme.statCard("已找回", String.valueOf(itemDAO.countByStatus("RESOLVED")), Theme.SUCCESS));
-            statRow.add(Theme.statCard("注册用户", String.valueOf(userDAO.count()), Theme.INFO));
-            statRow.add(Theme.statCard("认领申请", String.valueOf(claimDAO.countAll()), Theme.DANGER));
+            statRow.add(Theme.statCard("物品总数", String.valueOf(itemDAO.countAll()),
+                    Theme.ACCENT, "box"));
+            statRow.add(Theme.statCard("待认领", String.valueOf(itemDAO.countByStatus("OPEN")),
+                    Theme.WARNING, "clock"));
+            statRow.add(Theme.statCard("已找回", String.valueOf(itemDAO.countByStatus("RESOLVED")),
+                    Theme.SUCCESS, "checkCircle"));
+            statRow.add(Theme.statCard("注册用户", String.valueOf(userDAO.count()),
+                    Theme.INFO, "users"));
+            statRow.add(Theme.statCard("认领申请", String.valueOf(claimDAO.countAll()),
+                    Theme.DANGER, "check"));
             statRow.revalidate();
             statRow.repaint();
 
             barChart.setData(itemDAO.categoryStats());     // [类别名, 数量]
             lineChart.setData(itemDAO.monthlyStats(6));    // [月份, 失物数, 拾物数]
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 }

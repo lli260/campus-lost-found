@@ -28,61 +28,78 @@ public class ClaimApplyDialog extends JDialog {
         this.claimant = claimant;
         this.item = item;
         this.onDone = onDone;
-        setSize(520, 460);
+        setSize(540, 520);
         setLocationRelativeTo(owner);
         setResizable(false);
         buildUi();
     }
 
     private void buildUi() {
-        JPanel card = Theme.card(null);
-        card.setLayout(new GridBagLayout());
-        setContentPane(card);
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(Theme.BG);
+        root.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        setContentPane(root);
 
+        Theme.CardPanel card = new Theme.CardPanel(new BorderLayout(0, 18));
+        card.padding(20, 24);
+        root.add(card, BorderLayout.CENTER);
+
+        // 头部：物品摘要
+        JPanel head = new JPanel(new BorderLayout(12, 0));
+        head.setOpaque(false);
+        head.add(Theme.iconBadge("checkCircle", Theme.SUCCESS, 44), BorderLayout.WEST);
+        JPanel t = new JPanel();
+        t.setOpaque(false);
+        t.setLayout(new BoxLayout(t, BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("申请认领");
+        title.setFont(Theme.h2());
+        title.setForeground(Theme.TEXT);
+        JLabel sub = new JLabel("【" + item.typeText() + "】" + item.getTitle());
+        sub.setFont(Theme.small());
+        sub.setForeground(Theme.TEXT_SUB);
+        t.add(title);
+        t.add(Box.createVerticalStrut(4));
+        t.add(sub);
+        head.add(t, BorderLayout.CENTER);
+        card.add(head, BorderLayout.NORTH);
+
+        // 表单
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
         GridBagConstraints g = new GridBagConstraints();
-        g.insets = new Insets(8, 8, 8, 8);
+        g.insets = new Insets(6, 0, 6, 0);
         g.fill = GridBagConstraints.HORIZONTAL;
-        int y = 0;
+        g.weightx = 1;
+        g.gridx = 0; g.gridy = 0;
 
-        g.gridx = 0; g.gridy = y;
-        card.add(label("联系方式 *"), g);
-        g.gridx = 1;
-        contactField = new JTextField(18);
-        contactField.setFont(Theme.base());
+        contactField = Theme.textField(18);
         contactField.setToolTipText("手机号 / 微信 / QQ，方便发布者联系你");
-        card.add(contactField, g);
+        form.add(Theme.field("联系方式 *", contactField), g);
 
-        g.gridx = 0; g.gridy = ++y;
+        g.gridy = 1;
+        g.weighty = 1;
         g.anchor = GridBagConstraints.NORTH;
-        card.add(label("特征凭证 *"), g);
-        g.gridx = 1;
-        g.anchor = GridBagConstraints.CENTER;
-        proofArea = new JTextArea(6, 20);
-        proofArea.setLineWrap(true);
-        proofArea.setWrapStyleWord(true);
-        proofArea.setFont(Theme.base());
+        proofArea = Theme.textArea(6, 20);
         proofArea.setToolTipText("描述只有失主才知道的细节：颜色、磨损、贴纸、证件信息等");
-        JScrollPane proofScroll = new JScrollPane(proofArea);
-        proofScroll.setPreferredSize(new Dimension(0, 120));
-        card.add(proofScroll, g);
+        form.add(Theme.field("特征凭证 *", Theme.areaScroll(proofArea, 150)), g);
 
-        g.gridx = 1; g.gridy = ++y;
-        JLabel tip = new JLabel("发布者将根据凭证核验后决定是否通过");
-        tip.setFont(Theme.small());
-        tip.setForeground(Theme.TEXT_SUB);
-        card.add(tip, g);
+        g.gridy = 2;
+        g.weighty = 0;
+        form.add(Theme.hint("提示：发布者将根据凭证核验后决定是否通过，凭证越具体越容易通过"), g);
+        card.add(form, BorderLayout.CENTER);
 
-        g.gridx = 0; g.gridy = ++y;
-        g.gridwidth = 2;
-        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 4));
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btns.setOpaque(false);
-        JButton submit = Theme.primary("提交申请");
+        JButton submit = Theme.success("提交申请");
+        ((Theme.RButton) submit).icon("check");
         submit.addActionListener(e -> doSubmit());
         JButton cancel = Theme.ghost("取 消");
         cancel.addActionListener(e -> dispose());
-        btns.add(submit);
         btns.add(cancel);
-        card.add(btns, g);
+        btns.add(submit);
+        card.add(btns, BorderLayout.SOUTH);
+
+        getRootPane().setDefaultButton(submit);
     }
 
     private void doSubmit() {
@@ -108,18 +125,12 @@ public class ClaimApplyDialog extends JDialog {
             cl.setProof(proof);
             claimDAO.insert(cl);                       // 事务：插入 + 物品转 CLAIMING
             LogDAO.insert(claimant.getId(), "申请认领【" + item.getTitle() + "】");
-            JOptionPane.showMessageDialog(this, "申请已提交，请等待发布者核验");
+            Toast.show(this, "申请已提交，请等待发布者核验");
             onDone.run();
             dispose();
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                    JOptionPane.ERROR_MESSAGE);
         }
-    }
-
-    private JLabel label(String text) {
-        JLabel l = new JLabel(text);
-        l.setFont(Theme.bold());
-        l.setForeground(Theme.TEXT);
-        return l;
     }
 }

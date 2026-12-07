@@ -22,11 +22,12 @@ public class NoticePanel extends JPanel implements Refreshable {
     private final User user;
     private final NoticeDAO noticeDAO = new NoticeDAO();
 
-    private DefaultListModel<Notice> listModel = new DefaultListModel<>();
+    private final DefaultListModel<Notice> listModel = new DefaultListModel<>();
     private JList<Notice> noticeList;
     private JLabel titleLabel;
     private JLabel metaLabel;
     private JTextArea contentArea;
+    private JLabel listSub;
     private List<Notice> notices = new ArrayList<>();
 
     public NoticePanel(User user) {
@@ -36,57 +37,74 @@ public class NoticePanel extends JPanel implements Refreshable {
 
         // 左：公告列表
         noticeList = new JList<>(listModel);
-        noticeList.setFont(Theme.base());
-        noticeList.setFixedCellHeight(40);
-        noticeList.setCellRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(
-                    JList<?> l, Object value, int i, boolean sel, boolean foc) {
-                JLabel lab = (JLabel) super.getListCellRendererComponent(l, value, i, sel, foc);
-                lab.setText("  " + ((Notice) value).getTitle());
-                lab.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-                return lab;
-            }
-        });
+        Theme.styleList(noticeList);
+        noticeList.setFixedCellHeight(56);
+        noticeList.setCellRenderer(new Theme.TwoLineRenderer(v -> {
+            Notice n = (Notice) v;
+            String content = n.getContent() == null ? "" : n.getContent().replaceAll("\\s+", " ");
+            String brief = content.length() > 18 ? content.substring(0, 18) + "…" : content;
+            return new String[]{n.getTitle(), brief};
+        }));
         noticeList.addListSelectionListener(e -> showDetail());
-        JPanel listCard = Theme.card("公告列表");
-        listCard.add(new JScrollPane(noticeList), BorderLayout.CENTER);
-        listCard.setPreferredSize(new Dimension(280, 0));
+        Theme.CardPanel listCard = Theme.card("公告列表");
+        listCard.add(Theme.scroll(noticeList), BorderLayout.CENTER);
+        listSub = Theme.hint("共 0 条公告");
+        listCard.add(listSub, BorderLayout.SOUTH);
+        listCard.setPreferredSize(new Dimension(320, 0));
         add(listCard, BorderLayout.WEST);
 
         // 右：详情
-        JPanel detailCard = Theme.card(null);
-        JPanel detail = new JPanel(new BorderLayout(0, 8));
-        detail.setBackground(Theme.CARD);
-        detail.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        Theme.CardPanel detailCard = Theme.card(null);
+        JPanel detail = new JPanel(new BorderLayout(0, 10));
+        detail.setOpaque(false);
+
+        JPanel head = new JPanel();
+        head.setOpaque(false);
+        head.setLayout(new BoxLayout(head, BoxLayout.Y_AXIS));
         titleLabel = new JLabel(" ");
-        titleLabel.setFont(Theme.title());
+        titleLabel.setFont(Theme.h2());
         titleLabel.setForeground(Theme.TEXT);
+        titleLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         metaLabel = new JLabel(" ");
         metaLabel.setFont(Theme.small());
         metaLabel.setForeground(Theme.TEXT_SUB);
-        contentArea = new JTextArea();
+        metaLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        head.add(titleLabel);
+        head.add(Box.createVerticalStrut(6));
+        head.add(metaLabel);
+        head.add(Box.createVerticalStrut(10));
+        head.add(Theme.divider());
+        detail.add(head, BorderLayout.NORTH);
+
+        contentArea = Theme.textArea(8, 20);
         contentArea.setEditable(false);
-        contentArea.setLineWrap(true);
-        contentArea.setWrapStyleWord(true);
-        contentArea.setFont(Theme.base());
-        contentArea.setForeground(Theme.TEXT);
-        contentArea.setBackground(Theme.CARD);
-        detail.add(titleLabel, BorderLayout.NORTH);
-        detail.add(metaLabel, BorderLayout.CENTER);
-        detail.add(new JScrollPane(contentArea), BorderLayout.SOUTH);
+        contentArea.setCaretPosition(0);
+        contentArea.setFont(Theme.font(15, false));
+        contentArea.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        contentArea.setBackground(new Color(0xF8FAFC));
+        JScrollPane contentScroll = new JScrollPane(contentArea);
+        contentScroll.setBorder(new Theme.FieldBorder(Theme.BORDER, 12, 1, new Insets(0, 0, 0, 0)));
+        contentScroll.setOpaque(false);
+        contentScroll.getViewport().setOpaque(false);
+        Theme.styleScrollBar(contentScroll.getVerticalScrollBar());
+        detail.add(contentScroll, BorderLayout.CENTER);
+
         detailCard.add(detail, BorderLayout.CENTER);
         add(detailCard, BorderLayout.CENTER);
 
         // 管理员操作
         if (user.isAdmin()) {
-            JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
+            JPanel bar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
             bar.setOpaque(false);
+            bar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
             JButton publish = Theme.primary("发布公告");
+            ((Theme.RButton) publish).icon("plus");
             publish.addActionListener(e -> publishNotice());
             JButton del = Theme.danger("删除选中");
+            ((Theme.RButton) del).icon("trash");
             del.addActionListener(e -> deleteNotice());
-            bar.add(publish);
             bar.add(del);
+            bar.add(publish);
             detailCard.add(bar, BorderLayout.SOUTH);
         }
     }
@@ -103,41 +121,83 @@ public class NoticePanel extends JPanel implements Refreshable {
     }
 
     private void publishNotice() {
-        JTextField titleF = new JTextField(20);
-        JTextArea contentF = new JTextArea(7, 26);
-        contentF.setLineWrap(true);
-        contentF.setWrapStyleWord(true);
-        contentF.setFont(Theme.base());
+        JDialog dlg = new JDialog(SwingUtilities.getWindowAncestor(this), "发布公告",
+                JDialog.ModalityType.APPLICATION_MODAL);
+        dlg.setSize(520, 500);
+        dlg.setLocationRelativeTo(this);
 
-        JPanel top = new JPanel(new BorderLayout(0, 4));
-        top.setOpaque(false);
-        top.add(new JLabel("标题："), BorderLayout.NORTH);
-        top.add(titleF, BorderLayout.CENTER);
-        JPanel body = new JPanel(new BorderLayout(0, 4));
-        body.setOpaque(false);
-        body.add(new JLabel("内容："), BorderLayout.NORTH);
-        body.add(new JScrollPane(contentF), BorderLayout.CENTER);
-        JPanel all = new JPanel(new BorderLayout(0, 10));
-        all.setOpaque(false);
-        all.add(top, BorderLayout.NORTH);
-        all.add(body, BorderLayout.CENTER);
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(Theme.BG);
+        root.setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
+        dlg.setContentPane(root);
 
-        int ok = JOptionPane.showConfirmDialog(this, all, "发布公告",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
-        if (ok != JOptionPane.OK_OPTION) return;
-        String title = titleF.getText().trim();
-        String content = contentF.getText().trim();
-        if (title.isEmpty() || content.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "标题和内容不能为空");
-            return;
-        }
-        try {
-            noticeDAO.insert(title, content, user.getId());
-            LogDAO.insert(user.getId(), "发布公告【" + title + "】");
-            refresh();
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
-        }
+        Theme.CardPanel card = new Theme.CardPanel(new BorderLayout(0, 14));
+        card.padding(20, 22);
+        root.add(card, BorderLayout.CENTER);
+
+        // 头部：图标徽章 + 标题 + 说明（与其他弹窗风格保持一致）
+        JPanel head = new JPanel(new BorderLayout(12, 0));
+        head.setOpaque(false);
+        head.add(Theme.iconBadge("bell", Theme.ACCENT, 44), BorderLayout.WEST);
+        JPanel ht = new JPanel();
+        ht.setOpaque(false);
+        ht.setLayout(new BoxLayout(ht, BoxLayout.Y_AXIS));
+        JLabel htTitle = new JLabel("发布系统公告");
+        htTitle.setFont(Theme.h2());
+        htTitle.setForeground(Theme.TEXT);
+        JLabel htSub = new JLabel("公告将同步展示在首页与系统公告页，所有用户可见");
+        htSub.setFont(Theme.small());
+        htSub.setForeground(Theme.TEXT_SUB);
+        ht.add(htTitle);
+        ht.add(Box.createVerticalStrut(4));
+        ht.add(htSub);
+        head.add(ht, BorderLayout.CENTER);
+        card.add(head, BorderLayout.NORTH);
+
+        JTextField titleF = Theme.textField(20);
+        JTextArea contentF = Theme.textArea(7, 26);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints g = new GridBagConstraints();
+        g.insets = new Insets(4, 0, 4, 0);
+        g.fill = GridBagConstraints.HORIZONTAL;
+        g.weightx = 1;
+        g.gridx = 0; g.gridy = 0;
+        form.add(Theme.field("标题", titleF), g);
+        g.gridy = 1;
+        g.weighty = 1;
+        g.anchor = GridBagConstraints.NORTH;
+        form.add(Theme.field("内容", Theme.areaScroll(contentF, 190)), g);
+        card.add(form, BorderLayout.CENTER);
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        btns.setOpaque(false);
+        JButton cancel = Theme.ghost("取 消");
+        cancel.addActionListener(e -> dlg.dispose());
+        JButton ok = Theme.primary("发 布");
+        ok.addActionListener(e -> {
+            String title = titleF.getText().trim();
+            String content = contentF.getText().trim();
+            if (title.isEmpty() || content.isEmpty()) {
+                JOptionPane.showMessageDialog(dlg, "标题和内容不能为空");
+                return;
+            }
+            try {
+                noticeDAO.insert(title, content, user.getId());
+                LogDAO.insert(user.getId(), "发布公告【" + title + "】");
+                Toast.show(dlg, "公告已发布");
+                dlg.dispose();
+                refresh();
+            } catch (SQLException ex) {
+                JOptionPane.showMessageDialog(dlg, DBUtil.friendly(ex), "数据库错误",
+                        JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        btns.add(cancel);
+        btns.add(ok);
+        card.add(btns, BorderLayout.SOUTH);
+        dlg.setVisible(true);
     }
 
     private void deleteNotice() {
@@ -152,9 +212,11 @@ public class NoticePanel extends JPanel implements Refreshable {
         try {
             noticeDAO.delete(n.getId());
             LogDAO.insert(user.getId(), "删除公告【" + n.getTitle() + "】");
+            Toast.show(this, "公告已删除");
             refresh();
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 
@@ -163,6 +225,7 @@ public class NoticePanel extends JPanel implements Refreshable {
             notices = noticeDAO.list();
             listModel.clear();
             for (Notice n : notices) listModel.addElement(n);
+            listSub.setText("共 " + notices.size() + " 条公告");
             if (!notices.isEmpty()) {
                 noticeList.setSelectedIndex(0);
             } else {
@@ -171,7 +234,8 @@ public class NoticePanel extends JPanel implements Refreshable {
                 contentArea.setText("");
             }
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                    JOptionPane.ERROR_MESSAGE);
         }
     }
 }

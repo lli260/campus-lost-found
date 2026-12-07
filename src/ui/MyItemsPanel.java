@@ -23,13 +23,17 @@ public class MyItemsPanel extends JPanel implements Refreshable {
 
     private DefaultTableModel model;
     private JTable table;
+    private JLabel countLabel;
     private List<Item> items = new ArrayList<>();
 
     public MyItemsPanel(User user, JFrame frame) {
         this.user = user;
         this.frame = frame;
-        setLayout(new BorderLayout(0, 10));
+        setLayout(new BorderLayout(0, 12));
         setOpaque(false);
+
+        Theme.CardPanel card = Theme.card("我发布的信息", "双击行查看详情");
+        add(card, BorderLayout.CENTER);
 
         model = new DefaultTableModel(new Object[]{
                 "ID", "类型", "标题", "类别", "地点", "状态", "发布时间"}, 0) {
@@ -37,45 +41,62 @@ public class MyItemsPanel extends JPanel implements Refreshable {
         };
         table = new JTable(model);
         Theme.styleTable(table);
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        Theme.columnWidths(table, 50, 90, 240, 100, 120, 90, 140);
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    Item it = selected();
+                    if (it != null) {
+                        new ItemDetailDialog(frame, user, it.getId(), MyItemsPanel.this::refresh)
+                                .setVisible(true);
+                    }
+                }
+            }
+        });
+        card.add(Theme.scroll(table), BorderLayout.CENTER);
 
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        JPanel bar = new JPanel(new BorderLayout());
         bar.setOpaque(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        btns.setOpaque(false);
         JButton detail = Theme.primary("查看详情");
+        ((Theme.RButton) detail).icon("eye");
         detail.addActionListener(e -> {
             Item it = selected();
             if (it == null) { warn("请先选择一条记录"); return; }
             new ItemDetailDialog(frame, user, it.getId(), this::refresh).setVisible(true);
         });
         JButton edit = Theme.ghost("编辑");
+        ((Theme.RButton) edit).icon("edit");
         edit.addActionListener(e -> {
             Item it = selected();
             if (it == null) { warn("请先选择一条记录"); return; }
-            if (!"OPEN".equals(it.getStatus())) { warn("只有" + Theme.chipText("OPEN") + "状态的信息可以编辑"); return; }
+            if (!"OPEN".equals(it.getStatus())) {
+                warn("只有" + Theme.chipText("OPEN") + "状态的信息可以编辑");
+                return;
+            }
             new PublishDialog(frame, user, it, this::refresh).setVisible(true);
         });
         JButton close = Theme.ghost("下架");
         close.addActionListener(e -> closeSelected());
         JButton del = Theme.danger("删除");
+        ((Theme.RButton) del).icon("trash");
         del.addActionListener(e -> deleteSelected());
         JButton refreshBtn = Theme.ghost("刷新");
+        ((Theme.RButton) refreshBtn).icon("refresh");
         refreshBtn.addActionListener(e -> refresh());
-        bar.add(detail);
-        bar.add(edit);
-        bar.add(close);
-        bar.add(del);
-        bar.add(refreshBtn);
+        btns.add(detail);
+        btns.add(edit);
+        btns.add(close);
+        btns.add(del);
+        btns.add(refreshBtn);
+        bar.add(btns, BorderLayout.WEST);
 
-        JLabel tip = new JLabel("提示：编辑仅对待认领状态开放；删除会同时删除相关认领记录");
-        tip.setFont(Theme.small());
-        tip.setForeground(Theme.TEXT_SUB);
-        bar.add(Box.createHorizontalStrut(12));
-        bar.add(tip);
-
-        JPanel south = new JPanel(new BorderLayout());
-        south.setOpaque(false);
-        south.add(bar, BorderLayout.CENTER);
-        add(south, BorderLayout.SOUTH);
+        countLabel = Theme.hint("编辑仅对待认领状态开放；删除会同时删除相关认领记录");
+        bar.add(countLabel, BorderLayout.EAST);
+        card.add(bar, BorderLayout.SOUTH);
     }
 
     private Item selected() {
@@ -97,6 +118,7 @@ public class MyItemsPanel extends JPanel implements Refreshable {
         try {
             itemDAO.updateStatus(it.getId(), "CLOSED");
             LogDAO.insert(user.getId(), "下架信息【" + it.getTitle() + "】");
+            Toast.show(this, "已下架");
             refresh();
         } catch (SQLException ex) { dbErr(ex); }
     }
@@ -110,6 +132,7 @@ public class MyItemsPanel extends JPanel implements Refreshable {
         try {
             itemDAO.delete(it.getId());
             LogDAO.insert(user.getId(), "删除信息【" + it.getTitle() + "】");
+            Toast.show(this, "已删除");
             refresh();
         } catch (SQLException ex) { dbErr(ex); }
     }
@@ -124,13 +147,15 @@ public class MyItemsPanel extends JPanel implements Refreshable {
                         nz(it.getLocation()), it.getStatus(),
                         it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
             }
+            countLabel.setText("共 " + items.size() + " 条 · 编辑仅对待认领状态开放");
         } catch (SQLException ex) { dbErr(ex); }
     }
 
     private void warn(String m) { JOptionPane.showMessageDialog(this, m); }
 
     private void dbErr(SQLException ex) {
-        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                JOptionPane.ERROR_MESSAGE);
     }
 
     private static String nz(String s) { return s == null ? "" : s; }

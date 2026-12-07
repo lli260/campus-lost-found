@@ -79,6 +79,7 @@ campus-lost-found/
     │   ├── MyItemsPanel / MyClaimsPanel / NoticePanel
     │   ├── UserManagePanel / StatsPanel / LogPanel
     │   ├── BarChartPanel / LineChartPanel   # 自绘图表
+    │   ├── Toast                            # 轻量提示条
     │   └── Refreshable                      # 面板刷新接口
     ├── dao/                   # 数据访问层
     │   ├── UserDAO / CategoryDAO / ItemDAO
@@ -89,6 +90,7 @@ campus-lost-found/
         ├── DBUtil             # 连接管理 + 异常翻译
         ├── SecurityUtil       # SHA-256
         ├── ImageUtil          # 图片选择 / 缩放
+        ├── Icons              # 矢量图标库（Java2D 绘制）
         └── Theme              # 全局 UI 主题（配色 / 字体 / 组件工厂）
 ```
 

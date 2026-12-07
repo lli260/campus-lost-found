@@ -10,8 +10,6 @@ import util.Theme;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,66 +23,85 @@ public class UserManagePanel extends JPanel implements Refreshable {
     private JTextField searchField;
     private DefaultTableModel model;
     private JTable table;
+    private JLabel countLabel;
     private List<User> users = new ArrayList<>();
 
     public UserManagePanel(User user) {
         this.user = user;
-        setLayout(new BorderLayout(0, 10));
+        setLayout(new BorderLayout(0, 12));
         setOpaque(false);
 
         // 顶部搜索
-        JPanel top = Theme.card(null);
-        top.setLayout(new FlowLayout(FlowLayout.LEFT, 8, 10));
-        searchField = new JTextField(16);
-        searchField.setFont(Theme.base());
+        Theme.CardPanel top = Theme.card(null);
+        top.setLayout(new BorderLayout(16, 0));
+        searchField = Theme.textField(24);
         searchField.addActionListener(e -> load());
+        JPanel fieldWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        fieldWrap.setOpaque(false);
+        fieldWrap.add(Theme.field("用户名 / 姓名 / 手机号", searchField));
+        top.add(fieldWrap, BorderLayout.CENTER);
+
+        JPanel topBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        topBtns.setOpaque(false);
         JButton search = Theme.primary("搜索");
+        ((Theme.RButton) search).icon("search");
         search.addActionListener(e -> load());
         JButton reset = Theme.ghost("重置");
         reset.addActionListener(e -> { searchField.setText(""); load(); });
-        top.add(new JLabel("用户名 / 姓名 / 手机号"));
-        top.add(searchField);
-        top.add(search);
-        top.add(reset);
+        topBtns.add(reset);
+        topBtns.add(search);
+        JPanel topSouth = new JPanel(new BorderLayout());
+        topSouth.setOpaque(false);
+        topSouth.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
+        topSouth.add(topBtns, BorderLayout.EAST);
+        top.add(topSouth, BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
 
         // 表格
+        Theme.CardPanel card = Theme.card("系统用户", "不能对自己进行停用 / 启用和角色调整");
+        add(card, BorderLayout.CENTER);
+
         model = new DefaultTableModel(new Object[]{
                 "ID", "用户名", "姓名", "手机", "邮箱", "角色", "状态", "注册时间"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         table = new JTable(model);
         Theme.styleTable(table);
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        Theme.columnWidths(table, 50, 120, 100, 120, 160, 90, 90, 140);
+        card.add(Theme.scroll(table), BorderLayout.CENTER);
 
         // 操作按钮
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 8));
+        JPanel bar = new JPanel(new BorderLayout());
         bar.setOpaque(false);
+        bar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        btns.setOpaque(false);
         JButton disable = Theme.ghost("停用");
         disable.addActionListener(e -> setStatus("DISABLED"));
         JButton enable = Theme.success("启用");
         enable.addActionListener(e -> setStatus("ACTIVE"));
         JButton resetPwd = Theme.ghost("重置密码");
+        ((Theme.RButton) resetPwd).icon("key");
         resetPwd.addActionListener(e -> resetPassword());
         JButton toAdmin = Theme.primary("设为管理员");
         toAdmin.addActionListener(e -> setRole("ADMIN"));
-        JButton toStudent = Theme.primary("设为学生");
+        JButton toStudent = Theme.ghost("设为学生");
         toStudent.addActionListener(e -> setRole("STUDENT"));
         JButton refreshBtn = Theme.ghost("刷新");
+        ((Theme.RButton) refreshBtn).icon("refresh");
         refreshBtn.addActionListener(e -> load());
-        bar.add(disable);
-        bar.add(enable);
-        bar.add(resetPwd);
-        bar.add(toAdmin);
-        bar.add(toStudent);
-        bar.add(refreshBtn);
+        btns.add(disable);
+        btns.add(enable);
+        btns.add(resetPwd);
+        btns.add(toAdmin);
+        btns.add(toStudent);
+        btns.add(refreshBtn);
+        bar.add(btns, BorderLayout.WEST);
 
-        JLabel tip = new JLabel("不能对自己进行停用/启用和角色调整");
-        tip.setFont(Theme.small());
-        tip.setForeground(Theme.TEXT_SUB);
-        bar.add(Box.createHorizontalStrut(8));
-        bar.add(tip);
-        add(bar, BorderLayout.SOUTH);
+        countLabel = Theme.hint("共 0 位用户");
+        bar.add(countLabel, BorderLayout.EAST);
+        card.add(bar, BorderLayout.SOUTH);
     }
 
     private User selected() {
@@ -109,6 +126,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         try {
             userDAO.updateStatus(u.getId(), to);
             LogDAO.insert(user.getId(), word + "用户 " + u.getUsername());
+            Toast.show(this, "已" + word + "用户 " + u.getUsername());
             load();
         } catch (SQLException ex) { dbErr(ex); }
     }
@@ -129,6 +147,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         try {
             userDAO.updateRole(u.getId(), to);
             LogDAO.insert(user.getId(), "将用户 " + u.getUsername() + " " + word);
+            Toast.show(this, "已" + word);
             load();
         } catch (SQLException ex) { dbErr(ex); }
     }
@@ -142,7 +161,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         try {
             userDAO.resetPassword(u.getId());
             LogDAO.insert(user.getId(), "重置用户 " + u.getUsername() + " 的密码");
-            JOptionPane.showMessageDialog(this, "密码已重置为 123456");
+            Toast.show(this, "密码已重置为 123456");
         } catch (SQLException ex) { dbErr(ex); }
     }
 
@@ -156,6 +175,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
                         nz(u.getEmail()), u.getRole(), u.getStatus(),
                         u.getCreatedAt() == null ? "" : u.getCreatedAt().format(Item.FMT)});
             }
+            countLabel.setText("共 " + users.size() + " 位用户");
         } catch (SQLException ex) { dbErr(ex); }
     }
 
@@ -164,7 +184,8 @@ public class UserManagePanel extends JPanel implements Refreshable {
     private void warn(String m) { JOptionPane.showMessageDialog(this, m); }
 
     private void dbErr(SQLException ex) {
-        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                JOptionPane.ERROR_MESSAGE);
     }
 
     private static String nz(String s) { return s == null ? "" : s; }

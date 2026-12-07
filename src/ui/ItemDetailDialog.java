@@ -8,13 +8,14 @@ import model.Claim;
 import model.Item;
 import model.User;
 import util.DBUtil;
+import util.Icons;
 import util.ImageUtil;
 import util.Theme;
 
 import javax.swing.*;
 import java.awt.*;
+import java.awt.geom.RoundRectangle2D;
 import java.sql.SQLException;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 /** 物品详情对话框：信息 + 图片 + 智能匹配推荐 + 按角色/状态显示的操作按钮（模态） */
@@ -34,7 +35,7 @@ public class ItemDetailDialog extends JDialog {
         this.itemId = itemId;
         this.onClose = onClose;
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
-        setSize(860, 680);
+        setSize(920, 720);
         setLocationRelativeTo(owner);
         reload();
     }
@@ -45,7 +46,8 @@ public class ItemDetailDialog extends JDialog {
         try {
             item = itemDAO.findById(itemId);
         } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                    JOptionPane.ERROR_MESSAGE);
             dispose();
             return;
         }
@@ -60,33 +62,23 @@ public class ItemDetailDialog extends JDialog {
     }
 
     private JPanel buildUi(Item item) {
-        JPanel root = new JPanel(new BorderLayout(0, 10));
+        JPanel root = new JPanel(new BorderLayout(0, 12));
         root.setBackground(Theme.BG);
-        root.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        root.setBorder(BorderFactory.createEmptyBorder(18, 20, 18, 20));
 
-        // 北：标题 + 状态徽章
-        JPanel north = new JPanel(new BorderLayout(12, 0));
-        north.setOpaque(false);
-        JLabel title = new JLabel("【" + item.typeText() + "】" + item.getTitle());
-        title.setFont(Theme.title());
-        title.setForeground(Theme.TEXT);
-        north.add(title, BorderLayout.CENTER);
-        north.add(statusChip(item.getStatus()), BorderLayout.EAST);
-        root.add(north, BorderLayout.NORTH);
+        root.add(buildHeader(item), BorderLayout.NORTH);
 
-        // 中：上（信息 + 图片） 下（智能匹配）
-        JPanel center = new JPanel(new BorderLayout(0, 10));
+        JPanel center = new JPanel(new BorderLayout(0, 12));
         center.setOpaque(false);
 
-        JPanel top = new JPanel(new BorderLayout(10, 0));
+        JPanel top = new JPanel(new BorderLayout(12, 0));
         top.setOpaque(false);
         top.add(buildInfoCard(item), BorderLayout.CENTER);
         top.add(buildImageCard(item), BorderLayout.EAST);
         center.add(top, BorderLayout.NORTH);
         center.add(buildMatchCard(item), BorderLayout.CENTER);
 
-        JScrollPane scroll = new JScrollPane(center);
-        scroll.setBorder(null);
+        JScrollPane scroll = Theme.scroll(center);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         root.add(scroll, BorderLayout.CENTER);
 
@@ -94,85 +86,145 @@ public class ItemDetailDialog extends JDialog {
         return root;
     }
 
+    /* ---------------- 头部 ---------------- */
+
+    private JPanel buildHeader(Item item) {
+        JPanel head = new JPanel(new BorderLayout(16, 0));
+        head.setOpaque(false);
+
+        JPanel left = new JPanel(new BorderLayout(12, 0));
+        left.setOpaque(false);
+        left.add(Theme.iconBadge("FOUND".equals(item.getType()) ? "box" : "search",
+                "FOUND".equals(item.getType()) ? Theme.SUCCESS : Theme.DANGER, 48),
+                BorderLayout.WEST);
+
+        JPanel text = new JPanel(new BorderLayout(0, 6));
+        text.setOpaque(false);
+        JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        titleRow.setOpaque(false);
+        JLabel title = new JLabel(item.getTitle());
+        title.setFont(Theme.h2());
+        title.setForeground(Theme.TEXT);
+        titleRow.add(new Theme.Chip(item.getType()));
+        titleRow.add(title);
+        String meta = "编号 #" + item.getId()
+                + "   ·   " + nz(item.getCategoryName())
+                + "   ·   发布于 " + (item.getCreatedAt() == null ? "—"
+                : item.getCreatedAt().format(Item.FMT));
+        JLabel sub = new JLabel(meta);
+        sub.setFont(Theme.small());
+        sub.setForeground(Theme.TEXT_SUB);
+        text.add(titleRow, BorderLayout.NORTH);
+        text.add(sub, BorderLayout.CENTER);
+        left.add(text, BorderLayout.CENTER);
+
+        head.add(left, BorderLayout.CENTER);
+        head.add(new Theme.Chip(item.getStatus()), BorderLayout.EAST);
+        return head;
+    }
+
     /* ---------------- 信息卡 ---------------- */
 
     private JPanel buildInfoCard(Item item) {
-        JPanel card = Theme.card("物品信息");
-        card.setLayout(new GridBagLayout());
-        GridBagConstraints g = new GridBagConstraints();
-        g.insets = new Insets(5, 2, 5, 8);
-        g.anchor = GridBagConstraints.NORTHWEST;
-        int y = 0;
+        Theme.CardPanel card = Theme.card("物品信息");
+        JPanel body = new JPanel(new BorderLayout(0, 14));
+        body.setOpaque(false);
 
-        y = addRow(card, g, y, "类型", Theme.chipText(item.getType()));
-        y = addRow(card, g, y, "类别", nz(item.getCategoryName()));
-        y = addRow(card, g, y, "地点", nz(item.getLocation()).isEmpty() ? "—" : nz(item.getLocation()));
-        y = addRow(card, g, y, "发生时间",
-                item.getEventTime() == null ? "—" : item.getEventTime().format(Item.FMT));
-        y = addRow(card, g, y, "发布人", nz(item.getPublisherName()));
-        y = addRow(card, g, y, "发布时间",
-                item.getCreatedAt() == null ? "—" : item.getCreatedAt().format(Item.FMT));
+        JPanel grid = new JPanel(new GridLayout(2, 3, 14, 12));
+        grid.setOpaque(false);
+        grid.add(kv("类型", item.typeText()));
+        grid.add(kv("类别", nz(item.getCategoryName())));
+        grid.add(kv("地点", nz(item.getLocation()).isEmpty() ? "—" : nz(item.getLocation())));
+        grid.add(kv("发生时间",
+                item.getEventTime() == null ? "—" : item.getEventTime().format(Item.FMT)));
+        grid.add(kv("发布人", nz(item.getPublisherName())));
+        grid.add(kv("发布时间",
+                item.getCreatedAt() == null ? "—" : item.getCreatedAt().format(Item.FMT)));
+        body.add(grid, BorderLayout.NORTH);
 
-        // 描述（多行文本）
-        g.gridx = 0; g.gridy = y;
-        g.weightx = 0;
-        g.fill = GridBagConstraints.NONE;
-        JLabel dl = new JLabel("描述");
-        dl.setFont(Theme.bold());
+        JPanel descBox = new JPanel(new BorderLayout(0, 8));
+        descBox.setOpaque(false);
+        JLabel dl = new JLabel("详细描述");
+        dl.setFont(Theme.smallBold());
         dl.setForeground(Theme.TEXT_SUB);
-        card.add(dl, g);
-        g.gridx = 1;
-        g.weightx = 1;
-        g.fill = GridBagConstraints.HORIZONTAL;
-        g.weighty = 1;
-        JTextArea desc = new JTextArea(nz(item.getDescription()).isEmpty() ? "（无描述）" : item.getDescription());
+        descBox.add(dl, BorderLayout.NORTH);
+
+        JTextArea desc = Theme.textArea(4, 20);
+        desc.setText(nz(item.getDescription()).isEmpty() ? "（无描述）" : item.getDescription());
         desc.setEditable(false);
-        desc.setLineWrap(true);
-        desc.setWrapStyleWord(true);
-        desc.setFont(Theme.base());
-        desc.setForeground(Theme.TEXT);
-        desc.setBackground(Theme.CARD);
-        card.add(desc, g);
+        desc.setCaretPosition(0);
+        desc.setBackground(new Color(0xF8FAFC));
+        desc.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        JScrollPane sp = new JScrollPane(desc);
+        sp.setBorder(new Theme.FieldBorder(Theme.BORDER, 10, 1, new Insets(0, 0, 0, 0)));
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        sp.setPreferredSize(new Dimension(0, 110));
+        Theme.styleScrollBar(sp.getVerticalScrollBar());
+        descBox.add(sp, BorderLayout.CENTER);
+
+        body.add(descBox, BorderLayout.CENTER);
+        card.add(body, BorderLayout.CENTER);
         return card;
     }
 
-    private int addRow(JPanel card, GridBagConstraints g, int y, String key, String val) {
-        g.gridx = 0; g.gridy = y;
-        g.weightx = 0;
-        g.fill = GridBagConstraints.NONE;
+    private JPanel kv(String key, String val) {
+        JPanel p = new JPanel(new BorderLayout(0, 4));
+        p.setOpaque(false);
         JLabel k = new JLabel(key);
-        k.setFont(Theme.bold());
-        k.setForeground(Theme.TEXT_SUB);
-        card.add(k, g);
-        g.gridx = 1;
-        g.weightx = 1;
-        g.fill = GridBagConstraints.HORIZONTAL;
+        k.setFont(Theme.small());
+        k.setForeground(Theme.TEXT_MUTE);
         JLabel v = new JLabel(val);
-        v.setFont(Theme.base());
+        v.setFont(Theme.bold());
         v.setForeground(Theme.TEXT);
-        card.add(v, g);
-        return y + 1;
+        p.add(k, BorderLayout.NORTH);
+        p.add(v, BorderLayout.CENTER);
+        return p;
     }
 
     /* ---------------- 图片卡 ---------------- */
 
     private JPanel buildImageCard(Item item) {
-        JPanel card = Theme.card("图片");
-        card.setPreferredSize(new Dimension(290, 0));
-        ImageIcon icon = ImageUtil.load(item.getImagePath(), 240, 190);
+        Theme.CardPanel card = Theme.card("图片");
+        card.setPreferredSize(new Dimension(300, 0));
+
+        ImageIcon icon = ImageUtil.load(item.getImagePath(), 250, 210);
         JComponent img;
         if (icon != null) {
-            JLabel l = new JLabel(icon);
-            img = l;
+            img = new JLabel(icon);
         } else {
-            JLabel l = new JLabel("暂无图片", SwingConstants.CENTER);
-            l.setFont(Theme.base());
-            l.setForeground(Theme.TEXT_SUB);
-            l.setPreferredSize(new Dimension(250, 190));
-            img = l;
+            JPanel empty = new JPanel(new GridBagLayout());
+            empty.setOpaque(false);
+            JPanel inner = new JPanel();
+            inner.setOpaque(false);
+            inner.setLayout(new BoxLayout(inner, BoxLayout.Y_AXIS));
+            JLabel ic = new JLabel(Icons.of("image", 34, Theme.BORDER));
+            ic.setAlignmentX(Component.CENTER_ALIGNMENT);
+            JLabel t = new JLabel("暂无图片");
+            t.setFont(Theme.small());
+            t.setForeground(Theme.TEXT_MUTE);
+            t.setAlignmentX(Component.CENTER_ALIGNMENT);
+            inner.add(ic);
+            inner.add(Box.createVerticalStrut(8));
+            inner.add(t);
+            empty.add(inner);
+            img = empty;
         }
-        JPanel wrap = new JPanel(new GridBagLayout());
-        wrap.setBackground(Theme.CARD);
+
+        JPanel wrap = new JPanel(new GridBagLayout()) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                        RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(new Color(0xF8FAFC));
+                g2.fill(new RoundRectangle2D.Float(0, 0, getWidth() - 1, getHeight() - 1, 12, 12));
+                g2.setColor(Theme.BORDER);
+                g2.draw(new RoundRectangle2D.Float(.5f, .5f, getWidth() - 1f, getHeight() - 1f,
+                        12, 12));
+                g2.dispose();
+            }
+        };
+        wrap.setOpaque(false);
         wrap.add(img);
         card.add(wrap, BorderLayout.CENTER);
         return card;
@@ -181,47 +233,52 @@ public class ItemDetailDialog extends JDialog {
     /* ---------------- 智能匹配推荐 ---------------- */
 
     private JPanel buildMatchCard(Item item) {
-        JPanel card = Theme.card("智能匹配推荐（同类 · 地点相近 · ±7天）");
-        card.setPreferredSize(new Dimension(0, 200));
+        Theme.CardPanel card = Theme.card("智能匹配推荐",
+                "类型相反 · 同类别 · 地点相近 · ±7 天");
         DefaultListModel<Item> model = new DefaultListModel<>();
         JList<Item> list = new JList<>(model);
-        list.setFont(Theme.base());
-        list.setCellRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(
-                    JList<?> l, Object value, int i, boolean sel, boolean foc) {
-                JLabel lab = (JLabel) super.getListCellRendererComponent(l, value, i, sel, foc);
-                Item it = (Item) value;
-                lab.setText("【" + it.typeText() + "】" + it.getTitle() + " · " + nz(it.getLocation())
-                        + " · " + (it.getEventTime() == null ? "" : it.getEventTime().format(Item.FMT)));
-                lab.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
-                return lab;
-            }
-        });
+        Theme.styleList(list);
+        list.setFixedCellHeight(52);
+        list.setCellRenderer(new Theme.TwoLineRenderer(v -> {
+            Item it = (Item) v;
+            return new String[]{
+                    "【" + it.typeText() + "】" + it.getTitle(),
+                    nz(it.getLocation()) + "   ·   "
+                            + (it.getEventTime() == null ? "—" : it.getEventTime().format(Item.FMT))};
+        }));
+
+        boolean empty = false;
         try {
             List<Item> matches = itemDAO.findMatches(item, 5);
             for (Item m : matches) model.addElement(m);
-            if (matches.isEmpty()) {
-                JLabel empty = new JLabel("  暂无匹配的相反类型信息");
-                empty.setFont(Theme.small());
-                empty.setForeground(Theme.TEXT_SUB);
-                card.add(empty, BorderLayout.SOUTH);
-            }
+            empty = matches.isEmpty();
         } catch (SQLException ex) {
             JLabel err = new JLabel("  匹配信息加载失败: " + ex.getMessage());
             err.setForeground(Theme.DANGER);
             card.add(err, BorderLayout.SOUTH);
         }
+
         list.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override public void mouseClicked(java.awt.event.MouseEvent e) {
                 if (e.getClickCount() == 2) {
                     Item m = list.getSelectedValue();
                     if (m != null) {
-                        new ItemDetailDialog(ItemDetailDialog.this, viewer, m.getId(), onClose).setVisible(true);
+                        new ItemDetailDialog(ItemDetailDialog.this, viewer, m.getId(), onClose)
+                                .setVisible(true);
                     }
                 }
             }
         });
-        card.add(new JScrollPane(list), BorderLayout.CENTER);
+
+        if (empty) {
+            JPanel holder = new JPanel(new BorderLayout());
+            holder.setOpaque(false);
+            holder.add(Theme.empty("暂无匹配的相反类型信息"), BorderLayout.NORTH);
+            card.add(holder, BorderLayout.CENTER);
+        } else {
+            card.add(Theme.scroll(list), BorderLayout.CENTER);
+        }
+        card.setPreferredSize(new Dimension(0, 230));
         return card;
     }
 
@@ -240,13 +297,15 @@ public class ItemDetailDialog extends JDialog {
                     if ("PENDING".equals(cl.getStatus())) pending++;
                 }
             } catch (SQLException ignored) { }
-            JButton manage = Theme.primary("管理认领(" + pending + ")");
+            JButton manage = Theme.primary("管理认领（待处理 " + pending + "）");
+            ((Theme.RButton) manage).icon("checkCircle");
             manage.addActionListener(e ->
                     new ClaimsManageDialog(this, item, this::reload).setVisible(true));
             bar.add(manage);
         }
         if (isPublisher && "OPEN".equals(item.getStatus())) {
             JButton edit = Theme.ghost("编辑信息");
+            ((Theme.RButton) edit).icon("edit");
             edit.addActionListener(e ->
                     new PublishDialog(this, viewer, item, this::reload).setVisible(true));
             bar.add(edit);
@@ -270,6 +329,7 @@ public class ItemDetailDialog extends JDialog {
         }
         if (isPublisher || isAdmin) {
             JButton del = Theme.danger("删除");
+            ((Theme.RButton) del).icon("trash");
             del.addActionListener(e -> {
                 if (JOptionPane.showConfirmDialog(this,
                         "删除后该信息的认领记录也会一并删除，确定删除？",
@@ -286,6 +346,7 @@ public class ItemDetailDialog extends JDialog {
         }
         if (!isPublisher && "FOUND".equals(item.getType()) && "OPEN".equals(item.getStatus())) {
             JButton apply = Theme.success("申请认领");
+            ((Theme.RButton) apply).icon("check");
             apply.addActionListener(e ->
                     new ClaimApplyDialog(this, viewer, item, this::reload).setVisible(true));
             bar.add(apply);
@@ -295,6 +356,7 @@ public class ItemDetailDialog extends JDialog {
                 User pub = userDAO.findById(item.getPublisherId());
                 String phone = pub == null ? "" : nz(pub.getPhone());
                 JButton contact = Theme.ghost("联系发布人");
+                ((Theme.RButton) contact).icon("phone");
                 contact.addActionListener(e -> JOptionPane.showMessageDialog(this,
                         "如你捡到该物品，请直接联系发布人：" + (phone.isEmpty() ? "（未留联系方式）" : phone),
                         "联系方式", JOptionPane.INFORMATION_MESSAGE));
@@ -307,21 +369,9 @@ public class ItemDetailDialog extends JDialog {
         return bar;
     }
 
-    /* ---------------- 小工具 ---------------- */
-
-    private JLabel statusChip(String status) {
-        JLabel l = new JLabel(Theme.chipText(status), SwingConstants.CENTER);
-        Color c = Theme.chipColor(status);
-        l.setBackground(c == null ? Theme.GRAY : c);
-        l.setForeground(Color.WHITE);
-        l.setOpaque(true);
-        l.setFont(Theme.bold());
-        l.setBorder(BorderFactory.createEmptyBorder(5, 14, 5, 14));
-        return l;
-    }
-
     private void dbErr(SQLException ex) {
-        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                JOptionPane.ERROR_MESSAGE);
     }
 
     private static String nz(String s) { return s == null ? "" : s; }
