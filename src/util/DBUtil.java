@@ -18,11 +18,9 @@ public class DBUtil {
 
     static {
         Properties p = new Properties();
-        try {
-            InputStream in = DBUtil.class.getResourceAsStream("/db.properties");
-            if (in == null) in = new FileInputStream("db.properties");
+        try (InputStream in0 = DBUtil.class.getResourceAsStream("/db.properties");
+             InputStream in = in0 != null ? in0 : new FileInputStream("db.properties")) {
             p.load(in);
-            in.close();
         } catch (Exception e) {
             System.err.println("[警告] 读取 db.properties 失败，将使用默认配置: " + e.getMessage());
         }
@@ -60,5 +58,10 @@ public class DBUtil {
 
     public static void rollback(Connection c) {
         if (c != null) try { c.rollback(); } catch (Exception ignored) { }
+    }
+
+    /** 转义 LIKE 通配符（% _ 及转义符 ! 本身），防止用户输入干扰匹配；SQL 中需配合 LIKE ? ESCAPE '!' 使用 */
+    public static String escapeLike(String s) {
+        return s.replace("!", "!!").replace("%", "!%").replace("_", "!_");
     }
 }

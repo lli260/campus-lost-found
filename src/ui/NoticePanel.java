@@ -183,6 +183,10 @@ public class NoticePanel extends JPanel implements Refreshable {
                 JOptionPane.showMessageDialog(dlg, "标题和内容不能为空");
                 return;
             }
+            if (title.length() > 100) {
+                JOptionPane.showMessageDialog(dlg, "标题不能超过 100 个字");
+                return;
+            }
             try {
                 noticeDAO.insert(title, content, user.getId());
                 LogDAO.insert(user.getId(), "发布公告【" + title + "】");

@@ -277,9 +277,17 @@ public class PublishDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "请输入标题");
             return;
         }
+        if (title.length() > 100) {
+            JOptionPane.showMessageDialog(this, "标题不能超过 100 个字");
+            return;
+        }
         Category cat = (Category) catCombo.getSelectedItem();
         if (cat == null || cat.getId() <= 0) {
             JOptionPane.showMessageDialog(this, "请选择类别");
+            return;
+        }
+        if (locationField.getText().trim().length() > 100) {
+            JOptionPane.showMessageDialog(this, "地点不能超过 100 个字");
             return;
         }
         Item it = editItem == null ? new Item() : editItem;
@@ -299,7 +307,11 @@ public class PublishDialog extends JDialog {
                 LogDAO.insert(user.getId(),
                         "发布" + ("LOST".equals(it.getType()) ? "失物" : "拾物") + "信息【" + title + "】");
             } else {
-                itemDAO.update(it);
+                if (!itemDAO.update(it)) {          // 状态守卫：物品已不在"待认领"状态，实际未保存
+                    JOptionPane.showMessageDialog(this,
+                            "保存失败：该信息当前状态已不允许编辑（可能已被认领或下架）");
+                    return;
+                }
                 LogDAO.insert(user.getId(), "更新信息【" + title + "】");
             }
         } catch (SQLException ex) {

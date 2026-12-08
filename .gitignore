@@ -1,0 +1,15 @@
+# 构建产物
+bin/
+sources.txt
+*.class
+
+# 运行时上传的图片
+images/
+
+# 含数据库密码的本地配置（模板见 db.properties.example）
+db.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/

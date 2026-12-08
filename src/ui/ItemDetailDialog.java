@@ -300,7 +300,7 @@ public class ItemDetailDialog extends JDialog {
             JButton manage = Theme.primary("管理认领（待处理 " + pending + "）");
             ((Theme.RButton) manage).icon("checkCircle");
             manage.addActionListener(e ->
-                    new ClaimsManageDialog(this, item, this::reload).setVisible(true));
+                    new ClaimsManageDialog(this, item, viewer, this::reload).setVisible(true));
             bar.add(manage);
         }
         if (isPublisher && "OPEN".equals(item.getStatus())) {
@@ -318,8 +318,13 @@ public class ItemDetailDialog extends JDialog {
                         "确定下架该信息吗？下架后不再展示在信息大厅。",
                         "确认", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
                     try {
-                        itemDAO.updateStatus(item.getId(), "CLOSED");
-                        LogDAO.insert(viewer.getId(), "下架信息【" + item.getTitle() + "】");
+                        int rejected = itemDAO.closeItem(item.getId());
+                        if (rejected < 0) {
+                            JOptionPane.showMessageDialog(this, "该信息当前状态不允许下架");
+                            return;
+                        }
+                        LogDAO.insert(viewer.getId(), "下架信息【" + item.getTitle() + "】"
+                                + (rejected > 0 ? "，同时拒绝 " + rejected + " 条待处理申请" : ""));
                         onClose.run();
                         dispose();
                     } catch (SQLException ex) { dbErr(ex); }

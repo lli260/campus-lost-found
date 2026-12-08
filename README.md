@@ -39,7 +39,7 @@ Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物
    ```
    或在 Navicat / IDEA Database 工具中直接执行 `sql/schema.sql`。
 
-2. **修改数据库配置** `db.properties`：
+2. **配置数据库连接**：若仓库中没有 `db.properties`，先复制模板 `db.properties.example` 为 `db.properties`，再修改：
    ```properties
    url=jdbc:mysql://localhost:3306/campus_lost_found?...
    user=root

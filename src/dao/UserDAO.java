@@ -69,8 +69,8 @@ public class UserDAO {
                 "SELECT * FROM user WHERE 1=1");
         List<Object> params = new ArrayList<>();
         if (keyword != null && !keyword.trim().isEmpty()) {
-            sql.append(" AND (username LIKE ? OR real_name LIKE ? OR phone LIKE ?)");
-            String like = "%" + keyword.trim() + "%";
+            sql.append(" AND (username LIKE ? ESCAPE '!' OR real_name LIKE ? ESCAPE '!' OR phone LIKE ? ESCAPE '!')");
+            String like = "%" + DBUtil.escapeLike(keyword.trim()) + "%";
             params.add(like); params.add(like); params.add(like);
         }
         sql.append(" ORDER BY id");

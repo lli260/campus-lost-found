@@ -12,7 +12,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-copy /y db.properties bin\ >nul
+if exist db.properties copy /y db.properties bin\ >nul
 del sources.txt
 echo.
 echo [OK] Build finished. Run run.bat to start the app.

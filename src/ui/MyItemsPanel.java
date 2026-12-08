@@ -116,9 +116,11 @@ public class MyItemsPanel extends JPanel implements Refreshable {
                 "确定下架【" + it.getTitle() + "】吗？", "确认",
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
         try {
-            itemDAO.updateStatus(it.getId(), "CLOSED");
-            LogDAO.insert(user.getId(), "下架信息【" + it.getTitle() + "】");
-            Toast.show(this, "已下架");
+            int rejected = itemDAO.closeItem(it.getId());
+            if (rejected < 0) { warn("该信息当前状态不允许下架"); refresh(); return; }
+            LogDAO.insert(user.getId(), "下架信息【" + it.getTitle() + "】"
+                    + (rejected > 0 ? "，同时拒绝 " + rejected + " 条待处理申请" : ""));
+            Toast.show(this, rejected > 0 ? "已下架，并拒绝了 " + rejected + " 条待处理申请" : "已下架");
             refresh();
         } catch (SQLException ex) { dbErr(ex); }
     }
@@ -147,7 +149,9 @@ public class MyItemsPanel extends JPanel implements Refreshable {
                         nz(it.getLocation()), it.getStatus(),
                         it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
             }
-            countLabel.setText("共 " + items.size() + " 条 · 编辑仅对待认领状态开放");
+            countLabel.setText("共 " + items.size() + " 条"
+                    + (items.size() >= 200 ? "（已达查询上限，仅显示前 200 条）" : "")
+                    + " · 编辑仅对待认领状态开放");
         } catch (SQLException ex) { dbErr(ex); }
     }
 

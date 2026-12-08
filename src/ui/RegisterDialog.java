@@ -18,12 +18,13 @@ public class RegisterDialog extends JDialog {
     private JTextField userField;
     private JTextField nameField;
     private JTextField phoneField;
+    private JTextField emailField;
     private JPasswordField passField;
     private JPasswordField passField2;
 
     public RegisterDialog(JFrame owner) {
         super(owner, "注册新账号", true);
-        setSize(440, 580);
+        setSize(440, 640);
         setLocationRelativeTo(owner);
         setResizable(false);
 
@@ -67,6 +68,7 @@ public class RegisterDialog extends JDialog {
         passField2 = Theme.passwordField(16);
         nameField = Theme.textField(16);
         phoneField = Theme.textField(16);
+        emailField = Theme.textField(16);
 
         g.gridx = 0; g.gridy = y++;
         form.add(Theme.field("用户名 *", userField), g);
@@ -78,6 +80,8 @@ public class RegisterDialog extends JDialog {
         form.add(Theme.field("姓名", nameField), g);
         g.gridy = y++;
         form.add(Theme.field("手机号", phoneField), g);
+        g.gridy = y++;
+        form.add(Theme.field("邮箱", emailField), g);
         card.add(form, BorderLayout.CENTER);
 
         JPanel btns = new JPanel(new GridLayout(1, 2, 10, 0));
@@ -99,6 +103,10 @@ public class RegisterDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "用户名至少 3 个字符");
             return;
         }
+        if (username.length() > 50) {
+            JOptionPane.showMessageDialog(this, "用户名不能超过 50 个字符");
+            return;
+        }
         String p1 = new String(passField.getPassword());
         String p2 = new String(passField2.getPassword());
         if (p1.length() < 6) {
@@ -109,6 +117,21 @@ public class RegisterDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "两次输入的密码不一致");
             return;
         }
+        String name = nameField.getText().trim();
+        String phone = phoneField.getText().trim();
+        String email = emailField.getText().trim();
+        if (name.length() > 50) {
+            JOptionPane.showMessageDialog(this, "姓名不能超过 50 个字符");
+            return;
+        }
+        if (phone.length() > 20) {
+            JOptionPane.showMessageDialog(this, "手机号不能超过 20 个字符");
+            return;
+        }
+        if (email.length() > 100) {
+            JOptionPane.showMessageDialog(this, "邮箱不能超过 100 个字符");
+            return;
+        }
         try {
             if (userDAO.exists(username)) {
                 JOptionPane.showMessageDialog(this, "用户名已被注册");
@@ -117,8 +140,9 @@ public class RegisterDialog extends JDialog {
             User u = new User();
             u.setUsername(username);
             u.setPassword(p1);                       // UserDAO.insert 内部会自动 SHA-256 加密
-            u.setRealName(nameField.getText().trim());
-            u.setPhone(phoneField.getText().trim());
+            u.setRealName(name);
+            u.setPhone(phone);
+            u.setEmail(email);
             userDAO.insert(u);
             LogDAO.insert(null, "新用户注册：" + username);
             JOptionPane.showMessageDialog(this, "注册成功，请返回登录");

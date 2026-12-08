@@ -157,7 +157,9 @@ public class HallPanel extends JPanel implements Refreshable {
                         it.getStatus(), it.getPublisherName(),
                         it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
             }
-            countLabel.setText("共 " + items.size() + " 条记录" + (items.isEmpty() ? "" : "，双击查看详情"));
+            countLabel.setText("共 " + items.size() + " 条记录"
+                    + (items.size() >= 200 ? "（已达查询上限，仅显示前 200 条）"
+                                           : (items.isEmpty() ? "" : "，双击查看详情")));
         } catch (SQLException ex) {
             JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
                     JOptionPane.ERROR_MESSAGE);

@@ -84,6 +84,40 @@ public class ItemDAO {
         }
     }
 
+    /**
+     * 下架物品（事务）：物品置 CLOSED（仅 OPEN/CLAIMING 可下架），
+     * 同时拒绝其全部待处理认领申请，避免出现挂在已下架物品上的"僵尸申请"。
+     *
+     * @return 被自动拒绝的申请数量；物品当前状态不允许下架时返回 -1
+     */
+    public int closeItem(int id) throws SQLException {
+        Connection c = null;
+        try {
+            c = DBUtil.getConnection();
+            c.setAutoCommit(false);
+            int rejected;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE claim SET status='REJECTED', handled_at=NOW() WHERE item_id=? AND status='PENDING'")) {
+                ps.setInt(1, id);
+                rejected = ps.executeUpdate();
+            }
+            int updated;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE item SET status='CLOSED' WHERE id=? AND status IN ('OPEN','CLAIMING')")) {
+                ps.setInt(1, id);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) { DBUtil.rollback(c); return -1; }
+            c.commit();
+            return rejected;
+        } catch (SQLException e) {
+            DBUtil.rollback(c);
+            throw e;
+        } finally {
+            if (c != null) try { c.close(); } catch (SQLException ignored) { }
+        }
+    }
+
     public Item findById(int id) throws SQLException {
         String sql = BASE_SQL + " WHERE i.id = ?";
         try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
@@ -105,10 +139,10 @@ public class ItemDAO {
         if (type != null && !type.isEmpty())              { sql.append(" AND i.type = ?");           params.add(type); }
         if (categoryId != null && categoryId > 0)         { sql.append(" AND i.category_id = ?");    params.add(categoryId); }
         if (status != null && !status.isEmpty())          { sql.append(" AND i.status = ?");         params.add(status); }
-        if (keyword != null && !keyword.trim().isEmpty()) { sql.append(" AND (i.title LIKE ? OR i.description LIKE ?)");
-            String like = "%" + keyword.trim() + "%"; params.add(like); params.add(like); }
-        if (location != null && !location.trim().isEmpty()) { sql.append(" AND i.location LIKE ?");
-            params.add("%" + location.trim() + "%"); }
+        if (keyword != null && !keyword.trim().isEmpty()) { sql.append(" AND (i.title LIKE ? ESCAPE '!' OR i.description LIKE ? ESCAPE '!')");
+            String like = "%" + DBUtil.escapeLike(keyword.trim()) + "%"; params.add(like); params.add(like); }
+        if (location != null && !location.trim().isEmpty()) { sql.append(" AND i.location LIKE ? ESCAPE '!'");
+            params.add("%" + DBUtil.escapeLike(location.trim()) + "%"); }
         if (publisherId != null)                          { sql.append(" AND i.publisher_id = ?");   params.add(publisherId); }
         sql.append(" ORDER BY i.created_at DESC LIMIT ?");
         params.add(limit);
@@ -141,7 +175,9 @@ public class ItemDAO {
         }
         String loc = target.getLocation() == null ? "" : target.getLocation().trim();
         if (!loc.isEmpty()) {
-            sql.append(" AND (i.location LIKE ? OR ? LIKE CONCAT('%', i.location, '%'))");
+            // 第二个分支要求对方记录的 location 非空，否则 CONCAT 结果为 '%%' 会匹配任何目标地点
+            sql.append(" AND (i.location LIKE ? "
+                     + "OR (i.location IS NOT NULL AND i.location <> '' AND ? LIKE CONCAT('%', i.location, '%')))");
             params.add("%" + loc + "%");
             params.add(loc);
         }

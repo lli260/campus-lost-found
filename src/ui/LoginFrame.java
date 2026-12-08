@@ -128,7 +128,7 @@ public class LoginFrame extends JFrame {
         JPanel col = new JPanel();
         col.setOpaque(false);
         col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
-        col.setPreferredSize(new Dimension(340, 430));
+        col.setPreferredSize(new Dimension(360, 430));
 
         JLabel hello = new JLabel("欢迎回来");
         hello.setFont(Theme.h1());
@@ -189,12 +189,12 @@ public class LoginFrame extends JFrame {
 
     /** 演示账号一键填充（答辩用） */
     private JPanel demoRow() {
-        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         p.setOpaque(false);
         p.setAlignmentX(Component.LEFT_ALIGNMENT);
         p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
         p.add(Theme.hint("演示账号："));
-        for (String name : new String[]{"admin", "zhangsan", "lisi"}) {
+        for (String name : new String[]{"admin", "zhangsan", "lisi", "wangwu"}) {
             JButton b = Theme.ghost(name);
             b.setFont(Theme.smallBold());
             b.setBorder(BorderFactory.createEmptyBorder(5, 12, 5, 12));

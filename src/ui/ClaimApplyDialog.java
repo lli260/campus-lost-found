@@ -109,6 +109,10 @@ public class ClaimApplyDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "请填写联系方式");
             return;
         }
+        if (contact.length() > 100) {
+            JOptionPane.showMessageDialog(this, "联系方式不能超过 100 个字符");
+            return;
+        }
         if (proof.isEmpty()) {
             JOptionPane.showMessageDialog(this, "请描述物品特征凭证，方便发布者核验");
             return;
@@ -123,7 +127,13 @@ public class ClaimApplyDialog extends JDialog {
             cl.setClaimantId(claimant.getId());
             cl.setContact(contact);
             cl.setProof(proof);
-            claimDAO.insert(cl);                       // 事务：插入 + 物品转 CLAIMING
+            if (!claimDAO.insert(cl)) {            // 事务：校验 + 插入 + 物品转 CLAIMING
+                JOptionPane.showMessageDialog(this,
+                        "提交失败：该信息可能已被下架 / 已被找回，或你已提交过申请，请刷新后重试");
+                onDone.run();                      // 刷新详情页，物品状态已变时会自动隐藏申请按钮
+                dispose();
+                return;
+            }
             LogDAO.insert(claimant.getId(), "申请认领【" + item.getTitle() + "】");
             Toast.show(this, "申请已提交，请等待发布者核验");
             onDone.run();

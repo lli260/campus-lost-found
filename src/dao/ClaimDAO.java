@@ -47,12 +47,45 @@ public class ClaimDAO {
         }
     }
 
-    /** 提交认领申请：插入申请 + 物品状态 OPEN→CLAIMING（同一事务） */
+    /**
+     * 提交认领申请（同一事务）：
+     * 1. 锁定物品行（FOR UPDATE），同一物品的并发申请在此串行化；
+     * 2. 校验：物品存在、不是自己发布的、状态为 OPEN/CLAIMING；
+     * 3. 校验：同一用户对该物品无未处理申请（事务内复查，杜绝并发重复提交）；
+     * 4. 插入申请 + 物品状态置 CLAIMING。
+     *
+     * @return false 表示物品已删除 / 已下架或已找回 / 重复申请 / 不能认领自己发布的物品
+     */
     public boolean insert(Claim cl) throws SQLException {
         Connection c = null;
         try {
             c = DBUtil.getConnection();
             c.setAutoCommit(false);
+            String status;
+            int publisherId;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT status, publisher_id FROM item WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, cl.getItemId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) { c.rollback(); return false; }
+                    status = rs.getString("status");
+                    publisherId = rs.getInt("publisher_id");
+                }
+            }
+            if (publisherId == cl.getClaimantId()
+                    || (!"OPEN".equals(status) && !"CLAIMING".equals(status))) {
+                c.rollback();
+                return false;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT COUNT(*) FROM claim WHERE item_id=? AND claimant_id=? AND status='PENDING'")) {
+                ps.setInt(1, cl.getItemId());
+                ps.setInt(2, cl.getClaimantId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    if (rs.getInt(1) > 0) { c.rollback(); return false; }
+                }
+            }
             try (PreparedStatement ps = c.prepareStatement(
                     "INSERT INTO claim(item_id, claimant_id, contact, proof) VALUES (?,?,?,?)")) {
                 ps.setInt(1, cl.getItemId());
@@ -62,7 +95,7 @@ public class ClaimDAO {
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE item SET status='CLAIMING' WHERE id=? AND status='OPEN'")) {
+                    "UPDATE item SET status='CLAIMING' WHERE id=?")) {
                 ps.setInt(1, cl.getItemId());
                 ps.executeUpdate();
             }
@@ -139,7 +172,7 @@ public class ClaimDAO {
                 exec(c, "UPDATE claim SET status='APPROVED', handled_at=NOW() WHERE id=?", claimId);
                 exec(c, "UPDATE claim SET status='REJECTED', handled_at=NOW() "
                       + "WHERE item_id=? AND status='PENDING' AND id<>?", itemId, claimId);
-                exec(c, "UPDATE item SET status='RESOLVED' WHERE id=?", itemId);
+                exec(c, "UPDATE item SET status='RESOLVED' WHERE id=? AND status='CLAIMING'", itemId);
             } else {
                 exec(c, "UPDATE claim SET status='REJECTED', handled_at=NOW() WHERE id=?", claimId);
                 exec(c, "UPDATE item SET status='OPEN' WHERE id=? AND status='CLAIMING' "

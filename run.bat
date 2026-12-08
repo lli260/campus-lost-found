@@ -8,6 +8,6 @@ if not exist "bin\ui\Main.class" (
     pause
     exit /b 1
 )
-copy /y db.properties bin\ >nul
+if exist db.properties copy /y db.properties bin\ >nul
 java -Dfile.encoding=UTF-8 -cp "bin;lib/*" ui.Main
 if errorlevel 1 pause

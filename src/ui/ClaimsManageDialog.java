@@ -4,6 +4,7 @@ import dao.ClaimDAO;
 import dao.LogDAO;
 import model.Claim;
 import model.Item;
+import model.User;
 import util.DBUtil;
 import util.Theme;
 
@@ -18,6 +19,7 @@ import java.util.List;
 public class ClaimsManageDialog extends JDialog {
 
     private final Item item;
+    private final User actor;                      // 实际操作者（发布者或管理员），日志记在操作者名下
     private final Runnable onChange;
     private final ClaimDAO claimDAO = new ClaimDAO();
 
@@ -26,9 +28,10 @@ public class ClaimsManageDialog extends JDialog {
     private JLabel countLabel;
     private List<Claim> claims = new ArrayList<>();
 
-    public ClaimsManageDialog(Window owner, Item item, Runnable onChange) {
+    public ClaimsManageDialog(Window owner, Item item, User actor, Runnable onChange) {
         super(owner, "管理认领 - " + item.getTitle(), ModalityType.APPLICATION_MODAL);
         this.item = item;
+        this.actor = actor;
         this.onChange = onChange;
         setSize(880, 560);
         setLocationRelativeTo(owner);
@@ -114,7 +117,7 @@ public class ClaimsManageDialog extends JDialog {
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
         try {
             if (claimDAO.handle(cl.getId(), approve)) {          // 事务处理
-                LogDAO.insert(item.getPublisherId(),
+                LogDAO.insert(actor.getId(),
                         (approve ? "通过认领申请【" : "拒绝认领申请【") + item.getTitle()
                                 + "】 - 申请人：" + cl.getClaimantName());
                 Toast.show(this, approve ? "已通过，物品标记为已找回" : "已拒绝该申请");

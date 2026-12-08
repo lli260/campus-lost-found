@@ -50,19 +50,29 @@ public class Toast {
         win.pack();
 
         int w = win.getWidth(), h = win.getHeight();
+        int y = 74;
+        // 多条提示同时存在时纵向错开，避免重叠
+        for (JWindow other : ACTIVE) y += other.getHeight() + 8;
         if (owner != null && owner.isShowing()) {
             win.setLocation(owner.getX() + owner.getWidth() - w - 28,
-                    owner.getY() + 74);
+                    owner.getY() + y);
         } else {
             Dimension sc = Toolkit.getDefaultToolkit().getScreenSize();
-            win.setLocation(sc.width - w - 28, 74);
+            win.setLocation(sc.width - w - 28, y);
         }
         win.setVisible(true);
+        ACTIVE.add(win);
 
-        Timer timer = new Timer(2400, e -> win.dispose());
+        Timer timer = new Timer(2400, e -> {
+            ACTIVE.remove(win);
+            win.dispose();
+        });
         timer.setRepeats(false);
         timer.start();
     }
+
+    /** 当前仍在展示的提示条（仅 EDT 访问），用于多条提示纵向错开 */
+    private static final java.util.List<JWindow> ACTIVE = new java.util.ArrayList<>();
 
     private static Color colorOf(int kind) {
         switch (kind) {
