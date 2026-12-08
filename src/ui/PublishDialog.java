@@ -148,11 +148,22 @@ public class PublishDialog extends JDialog {
                     JOptionPane.ERROR_MESSAGE);
         }
         locationField = Theme.textField(20);
+        JButton pickMap = Theme.ghost("地图选点");
+        ((Theme.RButton) pickMap).icon("map");
+        pickMap.setToolTipText("在校园地图上点选地点");
+        pickMap.addActionListener(e -> {
+            String loc = LocationPickerDialog.pick(this, locationField.getText());
+            if (loc != null) locationField.setText(loc);
+        });
+        JPanel locPanel = new JPanel(new BorderLayout(8, 0));
+        locPanel.setOpaque(false);
+        locPanel.add(locationField, BorderLayout.CENTER);
+        locPanel.add(pickMap, BorderLayout.EAST);
 
         JPanel two = new JPanel(new GridLayout(1, 2, 14, 0));
         two.setOpaque(false);
         two.add(Theme.field("类别 *", catCombo));
-        two.add(Theme.field("地点", locationField));
+        two.add(Theme.field("地点", locPanel));
         g.gridy = y++;
         form.add(two, g);
 
@@ -254,6 +265,13 @@ public class PublishDialog extends JDialog {
                 catCombo.setSelectedIndex(i);
                 break;
             }
+        }
+    }
+
+    /** 预填地点（地图页"在此发布信息"使用） */
+    public void presetLocation(String location) {
+        if (location != null && !location.trim().isEmpty()) {
+            locationField.setText(location.trim());
         }
     }
 

@@ -330,6 +330,53 @@ public class Icons {
                 g.draw(p);
                 break;
             }
+            case "map": {
+                Path2D p = new Path2D.Double();
+                p.moveTo(0.12, 0.26);
+                p.lineTo(0.38, 0.17);
+                p.lineTo(0.62, 0.28);
+                p.lineTo(0.88, 0.19);
+                p.lineTo(0.88, 0.74);
+                p.lineTo(0.62, 0.83);
+                p.lineTo(0.38, 0.72);
+                p.lineTo(0.12, 0.81);
+                p.closePath();
+                g.draw(p);
+                line(g, 0.38, 0.17, 0.38, 0.72);
+                line(g, 0.62, 0.28, 0.62, 0.83);
+                break;
+            }
+            case "pin": {
+                Path2D p = new Path2D.Double();
+                p.moveTo(0.5, 0.9);
+                p.curveTo(0.18, 0.6, 0.2, 0.13, 0.5, 0.13);
+                p.curveTo(0.8, 0.13, 0.82, 0.6, 0.5, 0.9);
+                g.draw(p);
+                dot(g, 0.5, 0.42, 0.12);
+                break;
+            }
+            case "zoomIn": {
+                circle(g, 0.42, 0.42, 0.27);
+                line(g, 0.61, 0.61, 0.87, 0.87);
+                line(g, 0.42, 0.29, 0.42, 0.55);
+                line(g, 0.29, 0.42, 0.55, 0.42);
+                break;
+            }
+            case "zoomOut": {
+                circle(g, 0.42, 0.42, 0.27);
+                line(g, 0.61, 0.61, 0.87, 0.87);
+                line(g, 0.29, 0.42, 0.55, 0.42);
+                break;
+            }
+            case "target": {
+                circle(g, 0.5, 0.5, 0.34);
+                circle(g, 0.5, 0.5, 0.13);
+                line(g, 0.5, 0.06, 0.5, 0.2);
+                line(g, 0.5, 0.8, 0.5, 0.94);
+                line(g, 0.06, 0.5, 0.2, 0.5);
+                line(g, 0.8, 0.5, 0.94, 0.5);
+                break;
+            }
             default:
                 circle(g, 0.5, 0.5, 0.34);
         }

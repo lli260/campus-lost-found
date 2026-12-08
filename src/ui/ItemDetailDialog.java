@@ -370,6 +370,13 @@ public class ItemDetailDialog extends JDialog {
         }
         JButton closeBtn = Theme.ghost("关闭");
         closeBtn.addActionListener(e -> dispose());
+        if (util.CampusMap.match(item.getLocation()) != null) {
+            JButton mapBtn = Theme.ghost("查看地图");
+            ((Theme.RButton) mapBtn).icon("map");
+            mapBtn.setToolTipText("在校园地图上查看该物品的登记位置");
+            mapBtn.addActionListener(e -> LocationPickerDialog.show(this, item.getLocation()));
+            bar.add(mapBtn);
+        }
         bar.add(closeBtn);
         return bar;
     }

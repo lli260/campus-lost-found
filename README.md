@@ -8,7 +8,8 @@ Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物
 |---|---|
 | 登录注册 | 用户登录（SHA-256 密码校验）、新用户注册、账号停用检测 |
 | 信息大厅 | 失物登记 / 拾物招领浏览，按类型、类别、状态、关键词、地点组合筛选 |
-| 发布信息 | 发布失物 / 拾物信息，支持图片上传、编辑（仅待认领状态）、下架、删除 |
+| 校园地图 | 河南工业大学校园地图：地点图钉按失物 / 拾物数量着色，滚轮缩放、拖拽平移、点击图钉查看该处信息，物品按地点自动归属到地图地点 |
+| 发布信息 | 发布失物 / 拾物信息，支持图片上传、地图选点、编辑（仅待认领状态）、下架、删除 |
 | 认领闭环 | 申请认领（特征凭证）→ 发布者核验通过 / 拒绝 → 物品状态自动流转（OPEN → CLAIMING → RESOLVED，全过程数据库事务保证） |
 | 智能匹配 | 详情页自动推荐"类型相反 + 同类别 + 地点相近 + ±7 天"的配对信息 |
 | 我的发布 / 我的认领 | 个人中心，可撤销未处理的认领申请 |
@@ -70,11 +71,13 @@ campus-lost-found/
 ├── compile.bat / run.bat      # 一键编译 / 运行脚本
 ├── sql/schema.sql             # 建库建表 + 种子数据（6 张表）
 ├── lib/mysql-connector-j-8.4.0.jar
+├── resources/campus-map.jpg   # 校园地图底图（河南工业大学）
 └── src/
     ├── ui/                    # 界面层（Swing）
     │   ├── Main               # 程序入口
     │   ├── LoginFrame / RegisterDialog / MainFrame
     │   ├── HomePanel / HallPanel / PublishDialog / ItemDetailDialog
+    │   ├── CampusMapPanel / MapCanvas / LocationPickerDialog   # 校园地图
     │   ├── ClaimApplyDialog / ClaimsManageDialog
     │   ├── MyItemsPanel / MyClaimsPanel / NoticePanel
     │   ├── UserManagePanel / StatsPanel / LogPanel
@@ -90,6 +93,7 @@ campus-lost-found/
         ├── DBUtil             # 连接管理 + 异常翻译
         ├── SecurityUtil       # SHA-256
         ├── ImageUtil          # 图片选择 / 缩放
+        ├── CampusMap          # 校园地图底图 + 42 个地点坐标 + 地点文本匹配
         ├── Icons              # 矢量图标库（Java2D 绘制）
         └── Theme              # 全局 UI 主题（配色 / 字体 / 组件工厂）
 ```
@@ -103,9 +107,10 @@ campus-lost-found/
 5. **SHA-256 密码加密**：数据库只存 64 位摘要，登录时比对摘要
 6. **操作日志**：关键操作全留痕，日志写入失败自动吞异常，绝不影响主业务
 7. **角色权限**：学生 / 管理员双角色，导航菜单按角色渲染，接口层限制"不能操作自己"
+8. **校园地图**：底图 + 42 个地点坐标全部用程序检测标签框标定，物品"地点"文本按"名称 + 别名取最长命中"自动归属到地图地点；图钉、缩放、平移、选点均为纯 Java2D 自绘，零第三方地图依赖
 
 ## 答辩演示动线
 
 1. `admin/123456` 登录 → 数据统计（图表）、用户管理、系统公告
-2. `zhangsan/123456` 登录 → 信息大厅双击"一串钥匙（带小熊挂件）"→ 展示智能匹配推荐
-3. zhangsan 发布一条"拾物招领"（可带图片）→ 切换 `lisi/123456` 申请认领（填特征凭证）→ 回 zhangsan"我的发布 → 管理认领 → 通过"→ 物品变"已找回"→ 管理员统计页数字变化、日志留痕
+2. `zhangsan/123456` 登录 → **校园地图**（滚轮缩放、点击图钉看该处失物/拾物、右侧列表联动）→ 信息大厅双击"一串钥匙（带小熊挂件）"→ 展示智能匹配推荐
+3. zhangsan 发布一条"拾物招领"（用"地图选点"选地点，可带图片）→ 切换 `lisi/123456` 申请认领（填特征凭证）→ 回 zhangsan"我的发布 → 管理认领 → 通过"→ 物品变"已找回"→ 管理员统计页数字变化、日志留痕

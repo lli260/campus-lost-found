@@ -45,6 +45,7 @@ public class MainFrame extends JFrame {
 
         addCard("home", new HomePanel(user, this), "首页", "概览与最新动态");
         addCard("hall", new HallPanel(user, this), "信息大厅", "失物登记与拾物招领");
+        addCard("map", new CampusMapPanel(user, this), "校园地图", "失物与拾物在校园中的位置分布");
         addCard("myitems", new MyItemsPanel(user, this), "我的发布", "我发布的信息");
         addCard("myclaims", new MyClaimsPanel(user, this), "我的认领", "我提交的认领申请");
         addCard("notice", new NoticePanel(user), "系统公告", "校园通知与公告");
@@ -156,6 +157,7 @@ public class MainFrame extends JFrame {
 
         side.add(navItem("首页", "home", "home"));
         side.add(navItem("信息大厅", "hall", "search"));
+        side.add(navItem("校园地图", "map", "map"));
         side.add(navItem("我的发布", "myitems", "box"));
         side.add(navItem("我的认领", "myclaims", "checkCircle"));
         side.add(navItem("系统公告", "notice", "bell"));
