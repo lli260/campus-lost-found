@@ -97,7 +97,7 @@ Java 期末课程设计：基于 **Java Swing + 嵌入式 H2 + JDBC** 的校园�
 
 ```
 campus-lost-found/
-├── dist/校园失物招领.exe       # 单文件版（内置 Java 运行时 + H2），双击即用
+├── dist/校园失物招领.exe       # 打包产物（不入库，见 Releases）
 ├── packaging/                  # 单文件 exe 打包脚本与启动器
 │   ├── build-exe.ps1           # 一键打包：编译 → jpackage → 单文件 exe
 │   ├── Launcher.cs             # 自解压启动器（首次解压运行时到用户目录）
