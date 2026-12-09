@@ -63,10 +63,14 @@ public class MainFrame extends JFrame {
         content.add(key, panel);
     }
 
+    /** 当前正在显示的卡片 key */
+    private String currentKey = "home";
+
     /** 切换内容卡片，Refreshable 面板自动刷新数据 */
     public void show(String key) {
         JPanel p = cards.get(key);
         if (p == null) return;
+        currentKey = key;
         if (p instanceof Refreshable) ((Refreshable) p).refresh();
         ((CardLayout) content.getLayout()).show(content, key);
         for (Map.Entry<String, NavItem> e : navMap.entrySet()) {
@@ -77,6 +81,34 @@ public class MainFrame extends JFrame {
             pageTitle.setText(m[0]);
             pageSub.setText(m[1]);
         }
+        recheckAccountAsync();
+    }
+
+    /**
+     * 重新读取账号状态与角色（对应"登录后重新校验账号状态与角色"）。
+     * 长时间持有登录时的 User 对象时，账号可能被另一客户端停用或降权。
+     * 检查在后台线程执行，不阻塞界面。
+     */
+    private void recheckAccountAsync() {
+        final int id = user.getId();
+        util.Async.run(() -> new dao.UserDAO().findById(id),
+                fresh -> {
+                    if (fresh == null || "DISABLED".equals(fresh.getStatus())) {
+                        JOptionPane.showMessageDialog(this, "当前账号已被停用，请联系管理员",
+                                "账号不可用", JOptionPane.WARNING_MESSAGE);
+                        new LoginFrame().setVisible(true);
+                        dispose();
+                        return;
+                    }
+                    if (!java.util.Objects.equals(fresh.getRole(), user.getRole())) {
+                        user.setRole(fresh.getRole());
+                        JOptionPane.showMessageDialog(this,
+                                "你的账号角色已变更为" + (user.isAdmin() ? "管理员" : "学生")
+                              + "，部分功能需要重新登录后生效", "角色变更",
+                                JOptionPane.INFORMATION_MESSAGE);
+                    }
+                },
+                ex -> { /* 网络抖动时不应把用户踢出登录，交由具体业务操作报错 */ });
     }
 
     private void refreshCard(String key) {
@@ -84,11 +116,9 @@ public class MainFrame extends JFrame {
         if (p instanceof Refreshable) ((Refreshable) p).refresh();
     }
 
-    /** 当前可见面板刷新（对话框回调用） */
+    /** 只刷新当前可见面板（避免一次点击触发所有页面查询） */
     public void refreshAll() {
-        for (JPanel p : cards.values()) {
-            if (p instanceof Refreshable) ((Refreshable) p).refresh();
-        }
+        refreshCard(currentKey);
     }
 
     /* ---------------- 顶部标题栏 ---------------- */
@@ -121,6 +151,12 @@ public class MainFrame extends JFrame {
         ((Theme.RButton) publish).icon("plus");
         publish.addActionListener(e -> openPublish());
         right.add(publish);
+
+        JButton pwd = Theme.ghost("修改密码");
+        ((Theme.RButton) pwd).icon("key");
+        pwd.addActionListener(e ->
+                new ChangePasswordDialog(this, user, false).setVisible(true));
+        right.add(pwd);
 
         JButton refresh = Theme.ghost("刷新");
         ((Theme.RButton) refresh).icon("refresh");
@@ -316,11 +352,7 @@ public class MainFrame extends JFrame {
     }
 
     private void openPublish() {
-        new PublishDialog(this, user, null, () -> {
-            refreshCard("home");
-            refreshCard("hall");
-            refreshCard("myitems");
-        }).setVisible(true);
+        new PublishDialog(this, user, null, this::refreshAll).setVisible(true);
     }
 
     /** 导航项：图标 + 文字，选中为渐变胶囊，悬停浅底 */

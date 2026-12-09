@@ -19,6 +19,7 @@ public class LoginFrame extends JFrame {
     private final UserDAO userDAO = new UserDAO();
     private JTextField userField;
     private JPasswordField passField;
+    private JButton loginButton;
 
     public LoginFrame() {
         setTitle("校园失物招领系统 · 登录");
@@ -144,10 +145,10 @@ public class LoginFrame extends JFrame {
         userField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
         passField.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
 
-        JButton login = Theme.primary("登  录");
-        login.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
-        login.setAlignmentX(Component.LEFT_ALIGNMENT);
-        login.addActionListener(e -> doLogin());
+        loginButton = Theme.primary("登  录");
+        loginButton.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        loginButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        loginButton.addActionListener(e -> doLogin());
 
         JButton register = Theme.ghost("注册新账号");
         register.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
@@ -162,13 +163,13 @@ public class LoginFrame extends JFrame {
         col.add(Box.createVerticalStrut(14));
         col.add(block("密码", passField));
         col.add(Box.createVerticalStrut(22));
-        col.add(login);
+        col.add(loginButton);
         col.add(Box.createVerticalStrut(10));
         col.add(register);
         col.add(Box.createVerticalStrut(22));
         col.add(demoRow());
 
-        getRootPane().setDefaultButton(login);   // 回车直接登录
+        getRootPane().setDefaultButton(loginButton);   // 回车直接登录
 
         wrap.add(col);
         return wrap;
@@ -215,26 +216,49 @@ public class LoginFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "请输入用户名和密码");
             return;
         }
-        try {
-            User u = userDAO.findByUsername(username);
-            if (u == null) {
-                JOptionPane.showMessageDialog(this, "用户不存在");
-                return;
-            }
-            if ("DISABLED".equals(u.getStatus())) {
-                JOptionPane.showMessageDialog(this, "账号已停用，请联系管理员");
-                return;
-            }
-            if (!SecurityUtil.matches(password, u.getPassword())) {
-                JOptionPane.showMessageDialog(this, "密码错误");
-                return;
-            }
-            LogDAO.insert(u.getId(), "登录系统");
-            new MainFrame(u).setVisible(true);
-            dispose();
-        } catch (Exception ex) {
-            String msg = ex instanceof SQLException ? DBUtil.friendly(ex) : ex.getMessage();
-            JOptionPane.showMessageDialog(this, msg, "错误", JOptionPane.ERROR_MESSAGE);
-        }
+        loginButton.setEnabled(false);
+        util.Async.run(() -> {
+                    User u = userDAO.authenticate(username, password);
+                    if (u == null) return null;
+                    if ("DISABLED".equals(u.getStatus())) return u;
+                    return new Object[]{u, userDAO.mustChangePassword(u.getId())};
+                },
+                res -> {
+                    loginButton.setEnabled(true);
+                    if (res == null) {
+                        JOptionPane.showMessageDialog(this, "用户名或密码错误");
+                        return;
+                    }
+                    User u;
+                    boolean mustChange;
+                    if (res instanceof User) {
+                        u = (User) res;
+                        mustChange = false;
+                        JOptionPane.showMessageDialog(this, "账号已停用，请联系管理员");
+                        return;
+                    } else {
+                        Object[] arr = (Object[]) res;
+                        u = (User) arr[0];
+                        mustChange = Boolean.TRUE.equals(arr[1]);
+                    }
+                    LogDAO.insert(u.getId(), "登录系统");
+                    if (mustChange) {
+                        // 管理员重置后的首次登录必须修改密码
+                        ChangePasswordDialog dlg = new ChangePasswordDialog(this, u, true);
+                        dlg.setVisible(true);
+                        if (!dlg.isChanged()) {
+                            JOptionPane.showMessageDialog(this,
+                                    "必须先修改初始密码才能进入系统");
+                            return;
+                        }
+                    }
+                    new MainFrame(u).setVisible(true);
+                    dispose();
+                },
+                ex -> {
+                    loginButton.setEnabled(true);
+                    String msg = ex instanceof SQLException ? DBUtil.friendly(ex) : ex.getMessage();
+                    JOptionPane.showMessageDialog(this, msg, "错误", JOptionPane.ERROR_MESSAGE);
+                });
     }
 }

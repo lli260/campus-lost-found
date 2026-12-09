@@ -2,10 +2,11 @@ package ui;
 
 import dao.CategoryDAO;
 import dao.ItemDAO;
-import dao.LogDAO;
+import dao.Result;
 import model.Category;
 import model.Item;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Icons;
 import util.ImageUtil;
@@ -14,10 +15,11 @@ import util.Theme;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.geom.RoundRectangle2D;
-import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /** 发布 / 编辑信息对话框（模态） */
 public class PublishDialog extends JDialog {
@@ -36,6 +38,10 @@ public class PublishDialog extends JDialog {
     private JTextArea descArea;
     private String imagePath;
     private JLabel imageLabel;
+
+    /** 本次会话中新建的图片文件；取消发布时需要清理，避免 images/ 目录不断增长 */
+    private final Set<String> createdImages = new LinkedHashSet<>();
+    private boolean saved;
 
     public PublishDialog(Window owner, User user, Item editItem, Runnable onSuccess) {
         this(owner, user, editItem, onSuccess, null);
@@ -141,12 +147,13 @@ public class PublishDialog extends JDialog {
         catCombo = new JComboBox<>();
         catCombo.addItem(new Category(0, "请选择类别"));
         Theme.styleCombo(catCombo);
-        try {
-            for (Category c : new CategoryDAO().list()) catCombo.addItem(c);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+        Async.run(() -> new CategoryDAO().list(),
+                cats -> {
+                    for (Category c : cats) catCombo.addItem(c);
+                    if (editItem != null) selectEditCategory();
+                },
+                ex -> JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                        JOptionPane.ERROR_MESSAGE));
         locationField = Theme.textField(20);
         JButton pickMap = Theme.ghost("地图选点");
         ((Theme.RButton) pickMap).icon("map");
@@ -222,11 +229,7 @@ public class PublishDialog extends JDialog {
         pick.addActionListener(e -> pickImage());
         JButton clear = Theme.link("清除图片", Theme.TEXT_SUB);
         clear.setAlignmentX(Component.LEFT_ALIGNMENT);
-        clear.addActionListener(e -> {
-            imagePath = null;
-            imageLabel.setIcon(null);
-            imageLabel.setText("暂无图片");
-        });
+        clear.addActionListener(e -> clearImage());
         btns.add(pick);
         btns.add(Box.createVerticalStrut(6));
         btns.add(clear);
@@ -259,7 +262,14 @@ public class PublishDialog extends JDialog {
         if (icon != null) {
             imageLabel.setIcon(icon);
             imageLabel.setText("");
+        } else if (imagePath != null && !imagePath.trim().isEmpty()) {
+            imageLabel.setText("图片缺失或已损坏");
         }
+        selectEditCategory();
+    }
+
+    private void selectEditCategory() {
+        if (editItem == null) return;
         for (int i = 0; i < catCombo.getItemCount(); i++) {
             if (((Category) catCombo.getItemAt(i)).getId() == editItem.getCategoryId()) {
                 catCombo.setSelectedIndex(i);
@@ -275,18 +285,52 @@ public class PublishDialog extends JDialog {
         }
     }
 
+    /**
+     * 选择图片：先校验再复制（格式 / 大小 / 分辨率），
+     * 校验失败不会留下任何文件，也不会把坏图路径写进数据库。
+     */
     private void pickImage() {
         String path = ImageUtil.pickAndCopy(this);
-        if (path == null) return;
+        if (path == null) return;                    // 取消或校验失败
         ImageIcon icon = ImageUtil.load(path, 180, 112);
-        imagePath = path;
-        if (icon != null) {
-            imageLabel.setIcon(icon);
-            imageLabel.setText("");
-        } else {
-            imageLabel.setIcon(null);
-            imageLabel.setText("图片加载失败");
+        if (icon == null) {                          // 理论上不会发生，兜底清理
+            ImageUtil.delete(path);
+            JOptionPane.showMessageDialog(this, "图片无法读取，请换一张图片",
+                    "图片不可用", JOptionPane.WARNING_MESSAGE);
+            return;
         }
+        // 替换图片时，先把本次会话中之前新建但未选用的文件清掉
+        createdImages.add(path);
+        deleteCreatedExcept(path);
+        imagePath = path;
+        imageLabel.setIcon(icon);
+        imageLabel.setText("");
+    }
+
+    private void clearImage() {
+        deleteCreatedExcept(null);
+        imagePath = null;
+        imageLabel.setIcon(null);
+        imageLabel.setText("暂无图片");
+    }
+
+    /** 删除本次会话中新建、且不再需要的图片文件（keep 为需要保留的文件名，可为 null） */
+    private void deleteCreatedExcept(String keep) {
+        for (String p : new java.util.ArrayList<>(createdImages)) {
+            if (p.equals(keep)) continue;
+            ImageUtil.delete(p);
+            createdImages.remove(p);
+        }
+    }
+
+    /** 取消 / 关闭对话框时清理本次新建但未保存的文件 */
+    private void cleanupUnsaved() {
+        deleteCreatedExcept(null);
+    }
+
+    @Override public void dispose() {
+        if (!saved) cleanupUnsaved();
+        super.dispose();
     }
 
     private void doSave() {
@@ -316,30 +360,44 @@ public class PublishDialog extends JDialog {
         Date d = (Date) timeSpinner.getValue();
         it.setEventTime(LocalDateTime.ofInstant(d.toInstant(), ZoneId.systemDefault()));
         it.setImagePath(imagePath);
-
-        try {
-            if (editItem == null) {
-                it.setType(lostRadio.isSelected() ? "LOST" : "FOUND");
-                it.setPublisherId(user.getId());
-                itemDAO.insert(it);
-                LogDAO.insert(user.getId(),
-                        "发布" + ("LOST".equals(it.getType()) ? "失物" : "拾物") + "信息【" + title + "】");
-            } else {
-                if (!itemDAO.update(it)) {          // 状态守卫：物品已不在"待认领"状态，实际未保存
-                    JOptionPane.showMessageDialog(this,
-                            "保存失败：该信息当前状态已不允许编辑（可能已被认领或下架）");
-                    return;
-                }
-                LogDAO.insert(user.getId(), "更新信息【" + title + "】");
-            }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-            return;
+        if (editItem == null) {
+            it.setType(lostRadio.isSelected() ? "LOST" : "FOUND");
+            it.setPublisherId(user.getId());
         }
-        Toast.show(this, editItem == null ? "发布成功" : "保存成功");
-        onSuccess.run();
-        dispose();
+
+        final String oldImage = editItem == null ? null : editItem.getImagePath();
+        final String newImage = imagePath;
+        okButton.setEnabled(false);
+        Async.run(() -> {
+                    Result r = editItem == null
+                            ? itemDAO.insert(it, user.getId())
+                            : itemDAO.update(it, user.getId());
+                    // 替换图片：数据库更新成功后，再清理不再被引用的旧文件
+                    if (r.isOk() && oldImage != null && !oldImage.equals(newImage)
+                            && !oldImage.trim().isEmpty()
+                            && !itemDAO.isImageReferenced(oldImage)) {
+                        ImageUtil.delete(oldImage);
+                    }
+                    return r;
+                },
+                r -> {
+                    okButton.setEnabled(true);
+                    if (!r.isOk()) {
+                        JOptionPane.showMessageDialog(this, "保存失败：" + r.message(),
+                                "无法保存", JOptionPane.WARNING_MESSAGE);
+                        return;
+                    }
+                    saved = true;
+                    deleteCreatedExcept(newImage);
+                    Toast.show(this, editItem == null ? "发布成功" : "保存成功");
+                    onSuccess.run();
+                    dispose();
+                },
+                ex -> {
+                    okButton.setEnabled(true);
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
     }
 
     private static String nz(String s) { return s == null ? "" : s; }

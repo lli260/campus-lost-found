@@ -1,16 +1,15 @@
 package ui;
 
 import dao.ClaimDAO;
-import dao.LogDAO;
 import model.Claim;
 import model.Item;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
 import javax.swing.*;
 import java.awt.*;
-import java.sql.SQLException;
 
 /** 申请认领对话框（模态）：填写联系方式 + 物品特征凭证 */
 public class ClaimApplyDialog extends JDialog {
@@ -22,6 +21,7 @@ public class ClaimApplyDialog extends JDialog {
 
     private JTextField contactField;
     private JTextArea proofArea;
+    private JButton submitButton;
 
     public ClaimApplyDialog(Window owner, User claimant, Item item, Runnable onDone) {
         super(owner, "申请认领 - " + item.getTitle(), ModalityType.APPLICATION_MODAL);
@@ -90,16 +90,16 @@ public class ClaimApplyDialog extends JDialog {
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btns.setOpaque(false);
-        JButton submit = Theme.success("提交申请");
-        ((Theme.RButton) submit).icon("check");
-        submit.addActionListener(e -> doSubmit());
+        submitButton = Theme.success("提交申请");
+        ((Theme.RButton) submitButton).icon("check");
+        submitButton.addActionListener(e -> doSubmit());
         JButton cancel = Theme.ghost("取 消");
         cancel.addActionListener(e -> dispose());
         btns.add(cancel);
-        btns.add(submit);
+        btns.add(submitButton);
         card.add(btns, BorderLayout.SOUTH);
 
-        getRootPane().setDefaultButton(submit);
+        getRootPane().setDefaultButton(submitButton);
     }
 
     private void doSubmit() {
@@ -117,30 +117,34 @@ public class ClaimApplyDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "请描述物品特征凭证，方便发布者核验");
             return;
         }
-        try {
-            if (claimDAO.existsPending(item.getId(), claimant.getId())) {
-                JOptionPane.showMessageDialog(this, "你已提交过申请，请等待发布者处理");
-                return;
-            }
-            Claim cl = new Claim();
-            cl.setItemId(item.getId());
-            cl.setClaimantId(claimant.getId());
-            cl.setContact(contact);
-            cl.setProof(proof);
-            if (!claimDAO.insert(cl)) {            // 事务：校验 + 插入 + 物品转 CLAIMING
-                JOptionPane.showMessageDialog(this,
-                        "提交失败：该信息可能已被下架 / 已被找回，或你已提交过申请，请刷新后重试");
-                onDone.run();                      // 刷新详情页，物品状态已变时会自动隐藏申请按钮
-                dispose();
-                return;
-            }
-            LogDAO.insert(claimant.getId(), "申请认领【" + item.getTitle() + "】");
-            Toast.show(this, "申请已提交，请等待发布者核验");
-            onDone.run();
-            dispose();
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+
+        submitButton.setEnabled(false);
+        Async.run(() -> {
+                    Claim cl = new Claim();
+                    cl.setItemId(item.getId());
+                    cl.setClaimantId(claimant.getId());
+                    cl.setContact(contact);
+                    cl.setProof(proof);
+                    // 事务：权限 + 状态校验 + 插入 + 物品转 CLAIMING + 写日志
+                    return claimDAO.insert(cl, claimant.getId());
+                },
+                r -> {
+                    submitButton.setEnabled(true);
+                    if (!r.isOk()) {
+                        JOptionPane.showMessageDialog(this, "提交失败：" + r.message(),
+                                "无法提交", JOptionPane.WARNING_MESSAGE);
+                        onDone.run();                  // 刷新详情页，状态已变时按钮会自动隐藏
+                        dispose();
+                        return;
+                    }
+                    Toast.show(this, "申请已提交，请等待发布者核验");
+                    onDone.run();
+                    dispose();
+                },
+                ex -> {
+                    submitButton.setEnabled(true);
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
     }
 }

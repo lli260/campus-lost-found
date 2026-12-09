@@ -5,25 +5,45 @@ import dao.ItemDAO;
 import model.Category;
 import model.Item;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
-import javax.swing.*;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
-import java.awt.*;
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 信息大厅：筛选条 + 结果列表，双击查看详情 */
+/**
+ * 信息大厅：筛选条 + 结果列表，双击查看详情。
+ *
+ * 改进（对应 BUG-04 / BUG-05 / BUG-09）：
+ * - "全部状态"默认排除已下架信息，只有用户明确选择"已下架"时才查询该状态，
+ *   与详情页"下架后不再展示在信息大厅"的提示保持一致；
+ * - 过滤条件在 SQL 中完成，并用真实总数提示是否被截断；
+ * - 查询放到后台线程，使用请求序号防止旧结果覆盖新结果。
+ */
 public class HallPanel extends JPanel implements Refreshable {
+
+    private static final int LIMIT = 200;
 
     private final User user;
     private final JFrame frame;
     private final ItemDAO itemDAO = new ItemDAO();
     private final CategoryDAO categoryDAO = new CategoryDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private JComboBox<String> typeCombo;
     private JComboBox<Category> catCombo;
@@ -33,6 +53,7 @@ public class HallPanel extends JPanel implements Refreshable {
     private DefaultTableModel tableModel;
     private JTable table;
     private JLabel countLabel;
+    private JButton searchBtn;
     private List<Item> items = new ArrayList<>();
 
     public HallPanel(User user, JFrame frame) {
@@ -52,16 +73,19 @@ public class HallPanel extends JPanel implements Refreshable {
         fields.setOpaque(false);
 
         typeCombo = Theme.comboBox(new String[]{"全部类型", "失物登记", "拾物招领"});
-        statusCombo = Theme.comboBox(new String[]{"全部状态", "待认领", "认领中", "已找回", "已下架"});
+        statusCombo = Theme.comboBox(new String[]{
+                "全部状态（不含已下架）", "待认领", "认领中", "已找回", "已下架"});
+        statusCombo.setToolTipText("默认不显示已下架信息；如需查看请选择\"已下架\"");
         catCombo = new JComboBox<>();
         catCombo.addItem(new Category(0, "全部类别"));
         Theme.styleCombo(catCombo);
-        try {
-            for (Category c : categoryDAO.list()) catCombo.addItem(c);
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+        Async.run(() -> categoryDAO.list(),
+                cats -> {
+                    for (Category c : cats) catCombo.addItem(c);
+                },
+                ex -> JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                        JOptionPane.ERROR_MESSAGE));
+
         keywordField = Theme.textField(11);
         locationField = Theme.textField(9);
         keywordField.addActionListener(e -> doSearch());
@@ -76,9 +100,9 @@ public class HallPanel extends JPanel implements Refreshable {
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btns.setOpaque(false);
-        JButton search = Theme.primary("搜索");
-        ((Theme.RButton) search).icon("search");
-        search.addActionListener(e -> doSearch());
+        searchBtn = Theme.primary("搜索");
+        ((Theme.RButton) searchBtn).icon("search");
+        searchBtn.addActionListener(e -> doSearch());
         JButton reset = Theme.ghost("重置");
         reset.addActionListener(e -> {
             typeCombo.setSelectedIndex(0);
@@ -93,13 +117,13 @@ public class HallPanel extends JPanel implements Refreshable {
         publish.addActionListener(e ->
                 new PublishDialog(frame, user, null, this::refresh).setVisible(true));
         btns.add(reset);
-        btns.add(search);
+        btns.add(searchBtn);
         btns.add(publish);
 
         JPanel south = new JPanel(new BorderLayout());
         south.setOpaque(false);
         south.add(btns, BorderLayout.EAST);
-        south.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        south.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 0, 0, 0));
         card.add(south, BorderLayout.SOUTH);
         return card;
     }
@@ -124,7 +148,7 @@ public class HallPanel extends JPanel implements Refreshable {
             }
         });
 
-        countLabel = Theme.hint("共 0 条记录");
+        countLabel = Theme.hint("正在加载…");
         Theme.CardPanel card = Theme.card("信息大厅", "双击行查看详情");
         card.add(Theme.scroll(table), BorderLayout.CENTER);
         card.add(countLabel, BorderLayout.SOUTH);
@@ -132,38 +156,64 @@ public class HallPanel extends JPanel implements Refreshable {
     }
 
     private void doSearch() {
-        try {
-            String type = null;
-            if (typeCombo.getSelectedIndex() == 1) type = "LOST";
-            else if (typeCombo.getSelectedIndex() == 2) type = "FOUND";
-            Category cat = (Category) catCombo.getSelectedItem();
-            Integer catId = (cat == null || cat.getId() <= 0) ? null : cat.getId();
-            String status = null;
-            switch (statusCombo.getSelectedIndex()) {
-                case 1: status = "OPEN"; break;
-                case 2: status = "CLAIMING"; break;
-                case 3: status = "RESOLVED"; break;
-                case 4: status = "CLOSED"; break;
-                default: break;
-            }
-            items = itemDAO.search(type, catId, status,
-                    keywordField.getText(), locationField.getText(), null, 200);
-            tableModel.setRowCount(0);
-            for (Item it : items) {
-                tableModel.addRow(new Object[]{
-                        it.getId(), it.getType(), it.getTitle(), it.getCategoryName(),
-                        nz(it.getLocation()),
-                        it.getEventTime() == null ? "" : it.getEventTime().format(Item.FMT),
-                        it.getStatus(), it.getPublisherName(),
-                        it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
-            }
-            countLabel.setText("共 " + items.size() + " 条记录"
-                    + (items.size() >= 200 ? "（已达查询上限，仅显示前 200 条）"
-                                           : (items.isEmpty() ? "" : "，双击查看详情")));
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
+        String type = null;
+        if (typeCombo.getSelectedIndex() == 1) type = "LOST";
+        else if (typeCombo.getSelectedIndex() == 2) type = "FOUND";
+        Category cat = (Category) catCombo.getSelectedItem();
+        Integer catId = (cat == null || cat.getId() <= 0) ? null : cat.getId();
+        String status = null;
+        switch (statusCombo.getSelectedIndex()) {
+            case 1: status = "OPEN"; break;
+            case 2: status = "CLAIMING"; break;
+            case 3: status = "RESOLVED"; break;
+            case 4: status = "CLOSED"; break;
+            default: break;
         }
+        final String fType = type, fStatus = status, fKeyword = keywordField.getText(),
+                fLocation = locationField.getText();
+        final Integer fCatId = catId;
+        // 未明确指定状态时排除已下架（该条件在 SQL 中生效，发生在 LIMIT 之前）
+        final boolean excludeClosed = status == null;
+
+        long ticket = seq.next();
+        searchBtn.setEnabled(false);
+        countLabel.setText("正在查询…");
+        Async.run(() -> {
+                    List<Item> list = itemDAO.search(fType, fCatId, fStatus, fKeyword,
+                            fLocation, null, LIMIT, excludeClosed);
+                    int total = list.size() >= LIMIT
+                            ? itemDAO.countSearch(fType, fCatId, fStatus, fKeyword, fLocation,
+                                    null, excludeClosed)
+                            : list.size();
+                    return new Object[]{list, total};
+                },
+                res -> {
+                    if (!seq.current(ticket)) return;
+                    searchBtn.setEnabled(true);
+                    @SuppressWarnings("unchecked")
+                    List<Item> list = (List<Item>) res[0];
+                    int total = (Integer) res[1];
+                    items = list;
+                    tableModel.setRowCount(0);
+                    for (Item it : items) {
+                        tableModel.addRow(new Object[]{
+                                it.getId(), it.getType(), it.getTitle(), it.getCategoryName(),
+                                nz(it.getLocation()),
+                                it.getEventTime() == null ? "" : it.getEventTime().format(Item.FMT),
+                                it.getStatus(), it.getPublisherName(),
+                                it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
+                    }
+                    countLabel.setText("共 " + total + " 条记录"
+                            + (total > LIMIT ? "（仅显示最新 " + LIMIT + " 条，请用筛选条件缩小范围）"
+                                             : (items.isEmpty() ? "" : "，双击查看详情")));
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    searchBtn.setEnabled(true);
+                    countLabel.setText("查询失败");
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
     }
 
     @Override public void refresh() {

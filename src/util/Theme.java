@@ -114,6 +114,7 @@ public class Theme {
         LABELS.put("PENDING", "待处理");     COLORS.put("PENDING", WARNING);
         LABELS.put("APPROVED", "已通过");    COLORS.put("APPROVED", SUCCESS);
         LABELS.put("REJECTED", "已拒绝");    COLORS.put("REJECTED", GRAY);
+        LABELS.put("CANCELLED", "已撤销");   COLORS.put("CANCELLED", GRAY);
         LABELS.put("ACTIVE", "正常");        COLORS.put("ACTIVE", SUCCESS);
         LABELS.put("DISABLED", "已停用");    COLORS.put("DISABLED", GRAY);
         LABELS.put("STUDENT", "学生");       COLORS.put("STUDENT", INFO);

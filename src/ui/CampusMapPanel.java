@@ -3,34 +3,66 @@ package ui;
 import dao.ItemDAO;
 import model.Item;
 import model.User;
+import util.Async;
 import util.CampusMap;
 import util.CampusMap.Poi;
 import util.DBUtil;
 import util.Theme;
 
-import javax.swing.*;
-import java.awt.*;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.DefaultListModel;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridLayout;
+import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 校园地图页：左侧可缩放地图 + 图钉，右侧地点列表与该地点的失物 / 拾物信息。
  * 物品按"地点"文本自动归属到地图地点，匹配不到的信息归入"其他地点"。
+ *
+ * 改进：
+ * - BUG-05：默认"不含已下架"的条件已下推到 SQL（在 LIMIT 之前过滤），
+ *   不再出现"最新 500 条里下架记录太多，导致更早的有效记录被静默漏掉"；
+ *   同时用真实总数提示是否被截断；
+ * - BUG-06：地点筛选框现在联动整张地图——地点列表、图钉统计、汇总文字与已选详情
+ *   同步过滤，不会再出现"列表空了但地图和汇总还是全部"的割裂现象；
+ * - BUG-09：查询在后台线程执行，并带请求序号保护。
  */
 public class CampusMapPanel extends JPanel implements Refreshable {
 
     private static final String OTHER = "其他地点";
+    private static final int LIMIT = 500;
 
     private final User user;
     private final JFrame frame;
     private final ItemDAO itemDAO = new ItemDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private MapCanvas canvas;
     private JComboBox<String> typeCombo;
@@ -52,11 +84,15 @@ public class CampusMapPanel extends JPanel implements Refreshable {
     private JButton centerBtn;
     private JLabel summaryLabel;
     private JLabel placeCountLabel;
+    private JButton searchBtn;
 
     private List<Item> all = new ArrayList<>();
+    private int totalMatched;
     private final Map<String, List<Item>> byPlace = new LinkedHashMap<>();
     private List<Item> others = new ArrayList<>();
-    private List<Place> places = new ArrayList<>();
+    private List<Place> places = new ArrayList<>();      // 全部地点（含暂无信息的）
+    private List<Place> visible = new ArrayList<>();     // 经地点筛选后的地点
+    private final Map<String, int[]> stats = new HashMap<>();
     private String selected;
     private boolean syncing;
 
@@ -93,9 +129,9 @@ public class CampusMapPanel extends JPanel implements Refreshable {
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         btns.setOpaque(false);
-        JButton search = Theme.primary("查询");
-        ((Theme.RButton) search).icon("search");
-        search.addActionListener(e -> load());
+        searchBtn = Theme.primary("查询");
+        ((Theme.RButton) searchBtn).icon("search");
+        searchBtn.addActionListener(e -> load());
         JButton reset = Theme.ghost("重置");
         reset.addActionListener(e -> {
             syncing = true;
@@ -107,7 +143,7 @@ public class CampusMapPanel extends JPanel implements Refreshable {
             load();
         });
         btns.add(reset);
-        btns.add(search);
+        btns.add(searchBtn);
         card.add(btns, BorderLayout.EAST);
         return card;
     }
@@ -154,10 +190,10 @@ public class CampusMapPanel extends JPanel implements Refreshable {
 
         JPanel south = new JPanel();
         south.setOpaque(false);
-        south.setLayout(new BoxLayout(south, BoxLayout.Y_AXIS));
+        south.setLayout(new javax.swing.BoxLayout(south, javax.swing.BoxLayout.Y_AXIS));
         legend.setAlignmentX(Component.LEFT_ALIGNMENT);
         south.add(legend);
-        south.add(Box.createVerticalStrut(4));
+        south.add(javax.swing.Box.createVerticalStrut(4));
         summaryLabel = Theme.hint(" ");
         summaryLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         south.add(summaryLabel);
@@ -220,12 +256,12 @@ public class CampusMapPanel extends JPanel implements Refreshable {
         card.add(head, BorderLayout.NORTH);
 
         placeFilter = Theme.textField(12);
-        placeFilter.setToolTipText("输入地点名称筛选");
-        placeFilter.addActionListener(e -> rebuildPlaceList());
-        placeFilter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            @Override public void insertUpdate(javax.swing.event.DocumentEvent e) { rebuildPlaceList(); }
-            @Override public void removeUpdate(javax.swing.event.DocumentEvent e) { rebuildPlaceList(); }
-            @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { rebuildPlaceList(); }
+        placeFilter.setToolTipText("筛选地点：地图图钉、汇总与右侧详情会同步过滤");
+        placeFilter.addActionListener(e -> applyPlaceFilter());
+        placeFilter.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { applyPlaceFilter(); }
+            @Override public void removeUpdate(DocumentEvent e) { applyPlaceFilter(); }
+            @Override public void changedUpdate(DocumentEvent e) { applyPlaceFilter(); }
         });
 
         placeModel = new DefaultListModel<>();
@@ -246,7 +282,7 @@ public class CampusMapPanel extends JPanel implements Refreshable {
 
         JPanel body = new JPanel(new BorderLayout(0, 8));
         body.setOpaque(false);
-        body.add(placeFilter, BorderLayout.NORTH);
+        body.add(Theme.field("筛选地点（联动地图）", placeFilter), BorderLayout.NORTH);
         body.add(Theme.scroll(placeList), BorderLayout.CENTER);
         card.add(body, BorderLayout.CENTER);
         return card;
@@ -263,7 +299,7 @@ public class CampusMapPanel extends JPanel implements Refreshable {
         placeTitle = new JLabel("未选择地点");
         placeTitle.setFont(Theme.h3());
         placeTitle.setForeground(Theme.TEXT);
-        placeChip = new Theme.Chip("其他", Theme.GRAY);
+        placeChip = new Theme.Chip("提示", Theme.GRAY);
         titleRow.add(placeTitle);
         titleRow.add(placeChip);
         head.add(titleRow, BorderLayout.NORTH);
@@ -331,37 +367,56 @@ public class CampusMapPanel extends JPanel implements Refreshable {
 
     private void load() {
         if (syncing) return;
-        try {
-            String type = null;
-            if (typeCombo.getSelectedIndex() == 1) type = "LOST";
-            else if (typeCombo.getSelectedIndex() == 2) type = "FOUND";
-            String status = null;
-            switch (statusCombo.getSelectedIndex()) {
-                case 1: status = "OPEN"; break;
-                case 2: status = "CLAIMING"; break;
-                case 3: status = "RESOLVED"; break;
-                case 4: status = "CLOSED"; break;
-                default: break;
-            }
-            List<Item> list = itemDAO.search(type, null, status,
-                    keywordField.getText(), null, null, 500);
-            if (status == null) {
-                List<Item> filtered = new ArrayList<>();
-                for (Item it : list) if (!"CLOSED".equals(it.getStatus())) filtered.add(it);
-                list = filtered;
-            }
-            all = list;
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-            return;
+        String type = null;
+        if (typeCombo.getSelectedIndex() == 1) type = "LOST";
+        else if (typeCombo.getSelectedIndex() == 2) type = "FOUND";
+        String status = null;
+        switch (statusCombo.getSelectedIndex()) {
+            case 1: status = "OPEN"; break;
+            case 2: status = "CLAIMING"; break;
+            case 3: status = "RESOLVED"; break;
+            case 4: status = "CLOSED"; break;
+            default: break;
         }
-        regroup();
+        final String fType = type, fStatus = status, fKeyword = keywordField.getText();
+        // BUG-05：默认排除已下架的条件在 SQL 里生效，位于 LIMIT 之前
+        final boolean excludeClosed = status == null;
+
+        long ticket = seq.next();
+        searchBtn.setEnabled(false);
+        summaryLabel.setText("正在查询…");
+        Async.run(() -> {
+                    List<Item> list = itemDAO.search(fType, null, fStatus, fKeyword, null, null,
+                            LIMIT, excludeClosed);
+                    int total = list.size() >= LIMIT
+                            ? itemDAO.countSearch(fType, null, fStatus, fKeyword, null, null,
+                                    excludeClosed)
+                            : list.size();
+                    return new Object[]{list, total};
+                },
+                res -> {
+                    if (!seq.current(ticket)) return;
+                    searchBtn.setEnabled(true);
+                    @SuppressWarnings("unchecked")
+                    List<Item> list = (List<Item>) res[0];
+                    totalMatched = (Integer) res[1];
+                    all = list;
+                    regroup();
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    searchBtn.setEnabled(true);
+                    summaryLabel.setText("查询失败");
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
     }
 
+    /** 按地点重新分组并刷新地点列表 / 图钉 / 汇总 */
     private void regroup() {
         byPlace.clear();
         others = new ArrayList<>();
+        stats.clear();
         for (Item it : all) {
             Poi p = CampusMap.match(it.getLocation());
             if (p == null) {
@@ -370,7 +425,6 @@ public class CampusMapPanel extends JPanel implements Refreshable {
                 byPlace.computeIfAbsent(p.getName(), k -> new ArrayList<>()).add(it);
             }
         }
-        Map<String, int[]> stats = new HashMap<>();
         places = new ArrayList<>();
         for (Poi p : CampusMap.pois()) {
             int lost = 0, found = 0;
@@ -388,16 +442,57 @@ public class CampusMapPanel extends JPanel implements Refreshable {
             places.add(new Place(OTHER, CampusMap.OTHER, lost, found, true));
         }
         places.sort(Comparator.comparingInt((Place p) -> -p.total()).thenComparing(p -> p.name));
-        canvas.setStats(stats);
+        applyPlaceFilter();
+    }
 
-        int active = 0;
-        for (Place p : places) if (p.total() > 0) active++;
-        summaryLabel.setText("当前筛选共 " + all.size() + " 条信息，分布在 " + active
-                + " 个地点" + (others.isEmpty() ? "" : "，另有 " + others.size()
-                + " 条未匹配到地图地点"));
+    /**
+     * 地点筛选：同时作用于地点列表、图钉统计、汇总文字与已选详情（BUG-06）。
+     * 纯本地过滤，不需要重新查库。
+     */
+    private void applyPlaceFilter() {
+        String key = placeFilter == null ? "" : placeFilter.getText().trim().toLowerCase();
+        visible = new ArrayList<>();
+        Set<String> visibleNames = new HashSet<>();
+        for (Place p : places) {
+            if (!key.isEmpty() && !p.name.toLowerCase().contains(key)) continue;
+            visible.add(p);
+            visibleNames.add(p.name);
+        }
 
+        // 图钉：只保留可见地点的统计，其余显示为"暂无信息"
+        Map<String, int[]> shown = new HashMap<>();
+        for (String name : visibleNames) {
+            int[] st = stats.get(name);
+            if (st != null) shown.put(name, st);
+        }
+        canvas.setStats(shown);
+
+        // 汇总：只统计可见地点
+        int itemCount = 0, active = 0, unmatched = 0;
+        for (Place p : visible) {
+            itemCount += p.total();
+            if (p.total() > 0) active++;
+            if (p.other) unmatched = p.total();
+        }
+        StringBuilder text = new StringBuilder();
+        text.append(key.isEmpty() ? "当前筛选共 " : "地点筛选“" + key + "”命中 ");
+        text.append(itemCount).append(" 条信息，分布在 ").append(active).append(" 个地点");
+        if (unmatched > 0) text.append("，其中 ").append(unmatched).append(" 条未匹配到地图地点");
+        if (totalMatched > LIMIT) {
+            text.append("；匹配条件共 ").append(totalMatched)
+                .append(" 条，地图仅展示最新 ").append(LIMIT).append(" 条");
+        }
+        summaryLabel.setText(text.toString());
+
+        // 已选地点被筛掉时清空详情，避免"详情还停留在已筛掉的地点"
+        if (selected != null && !visibleNames.contains(selected)) {
+            selected = null;
+            canvas.setSelected(null);
+            itemModel.clear();
+            setDetail(null);
+        }
         rebuildPlaceList();
-        if (selected != null && (OTHER.equals(selected) || CampusMap.byName(selected) != null)) {
+        if (selected != null) {
             select(selected);
         } else {
             setDetail(null);
@@ -405,17 +500,11 @@ public class CampusMapPanel extends JPanel implements Refreshable {
     }
 
     private void rebuildPlaceList() {
-        String key = placeFilter == null ? "" : placeFilter.getText().trim().toLowerCase();
         syncing = true;
         placeModel.clear();
-        int shown = 0;
-        for (Place p : places) {
-            if (!key.isEmpty() && !p.name.toLowerCase().contains(key)) continue;
-            placeModel.addElement(p);
-            shown++;
-        }
+        for (Place p : visible) placeModel.addElement(p);
         syncing = false;
-        placeCountLabel.setText("共 " + shown + " 个地点");
+        placeCountLabel.setText("共 " + visible.size() + " 个地点");
         if (selected != null) {
             for (int i = 0; i < placeModel.size(); i++) {
                 if (placeModel.get(i).name.equals(selected)) {
@@ -425,6 +514,10 @@ public class CampusMapPanel extends JPanel implements Refreshable {
                     break;
                 }
             }
+        } else {
+            syncing = true;
+            placeList.clearSelection();
+            syncing = false;
         }
     }
 

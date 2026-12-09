@@ -7,6 +7,7 @@ import dao.UserDAO;
 import model.Item;
 import model.Notice;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
@@ -32,6 +33,7 @@ public class HomePanel extends JPanel implements Refreshable {
     private final UserDAO userDAO = new UserDAO();
     private final NoticeDAO noticeDAO = new NoticeDAO();
     private final ClaimDAO claimDAO = new ClaimDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private JPanel statRow;
     private final DefaultListModel<Notice> noticeModel = new DefaultListModel<>();
@@ -186,37 +188,66 @@ public class HomePanel extends JPanel implements Refreshable {
     }
 
     @Override public void refresh() {
-        try {
-            statRow.removeAll();
-            statRow.add(Theme.statCard("物品总数", String.valueOf(itemDAO.countAll()),
-                    Theme.ACCENT, "box"));
-            statRow.add(Theme.statCard("待认领", String.valueOf(itemDAO.countByStatus("OPEN")),
-                    Theme.WARNING, "clock"));
-            statRow.add(Theme.statCard("已找回", String.valueOf(itemDAO.countByStatus("RESOLVED")),
-                    Theme.SUCCESS, "checkCircle"));
-            statRow.add(Theme.statCard("注册用户", String.valueOf(userDAO.count()),
-                    Theme.INFO, "users"));
-            statRow.add(Theme.statCard("认领申请", String.valueOf(claimDAO.countAll()),
-                    Theme.DANGER, "check"));
-            statRow.revalidate();
-            statRow.repaint();
+        long ticket = seq.next();
+        Async.run(this::load,
+                d -> {
+                    if (!seq.current(ticket)) return;
+                    render(d);
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
+    }
 
-            noticeModel.clear();
-            List<Notice> notices = noticeDAO.list();
-            for (int i = 0; i < Math.min(6, notices.size()); i++) noticeModel.addElement(notices.get(i));
+    /** 后台线程：一次性取回首页需要的全部数据（合并多次独立查询） */
+    private HomeData load() throws SQLException {
+        HomeData d = new HomeData();
+        d.itemTotal = itemDAO.countAll();
+        d.openCount = itemDAO.countByStatus("OPEN");
+        d.resolvedCount = itemDAO.countByStatus("RESOLVED");
+        d.userCount = userDAO.count();
+        d.claimCount = claimDAO.countAll();
+        d.notices = noticeDAO.list();
+        // BUG-04：已下架信息不再占据首页位置
+        d.latest = itemDAO.search(null, null, null, null, null, null, 8, true);
+        return d;
+    }
 
-            tableModel.setRowCount(0);
-            items = itemDAO.search(null, null, null, null, null, null, 8);
-            for (Item it : items) {
-                tableModel.addRow(new Object[]{
-                        it.getId(), it.getType(), it.getTitle(), it.getCategoryName(),
-                        nz(it.getLocation()),
-                        it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
-            }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
+    private void render(HomeData d) {
+        statRow.removeAll();
+        statRow.add(Theme.statCard("物品总数", String.valueOf(d.itemTotal),
+                Theme.ACCENT, "box"));
+        statRow.add(Theme.statCard("待认领", String.valueOf(d.openCount),
+                Theme.WARNING, "clock"));
+        statRow.add(Theme.statCard("已找回", String.valueOf(d.resolvedCount),
+                Theme.SUCCESS, "checkCircle"));
+        statRow.add(Theme.statCard("注册用户", String.valueOf(d.userCount),
+                Theme.INFO, "users"));
+        statRow.add(Theme.statCard("认领申请", String.valueOf(d.claimCount),
+                Theme.DANGER, "check"));
+        statRow.revalidate();
+        statRow.repaint();
+
+        noticeModel.clear();
+        for (int i = 0; i < Math.min(6, d.notices.size()); i++) noticeModel.addElement(d.notices.get(i));
+
+        tableModel.setRowCount(0);
+        items = d.latest;
+        for (Item it : items) {
+            tableModel.addRow(new Object[]{
+                    it.getId(), it.getType(), it.getTitle(), it.getCategoryName(),
+                    nz(it.getLocation()),
+                    it.getCreatedAt() == null ? "" : it.getCreatedAt().format(Item.FMT)});
         }
+    }
+
+    /** 首页一次性加载的数据包 */
+    private static class HomeData {
+        int itemTotal, openCount, resolvedCount, userCount, claimCount;
+        List<Notice> notices = new ArrayList<>();
+        List<Item> latest = new ArrayList<>();
     }
 
     private static String nz(String s) { return s == null ? "" : s; }

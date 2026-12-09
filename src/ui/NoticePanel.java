@@ -4,6 +4,7 @@ import dao.LogDAO;
 import dao.NoticeDAO;
 import model.Notice;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
@@ -21,6 +22,7 @@ public class NoticePanel extends JPanel implements Refreshable {
 
     private final User user;
     private final NoticeDAO noticeDAO = new NoticeDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private final DefaultListModel<Notice> listModel = new DefaultListModel<>();
     private JList<Notice> noticeList;
@@ -225,21 +227,26 @@ public class NoticePanel extends JPanel implements Refreshable {
     }
 
     @Override public void refresh() {
-        try {
-            notices = noticeDAO.list();
-            listModel.clear();
-            for (Notice n : notices) listModel.addElement(n);
-            listSub.setText("共 " + notices.size() + " 条公告");
-            if (!notices.isEmpty()) {
-                noticeList.setSelectedIndex(0);
-            } else {
-                titleLabel.setText("暂无公告");
-                metaLabel.setText(" ");
-                contentArea.setText("");
-            }
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+        long ticket = seq.next();
+        Async.run(() -> noticeDAO.list(),
+                list -> {
+                    if (!seq.current(ticket)) return;
+                    notices = list;
+                    listModel.clear();
+                    for (Notice n : notices) listModel.addElement(n);
+                    listSub.setText("共 " + notices.size() + " 条公告");
+                    if (!notices.isEmpty()) {
+                        noticeList.setSelectedIndex(0);
+                    } else {
+                        titleLabel.setText("暂无公告");
+                        metaLabel.setText(" ");
+                        contentArea.setText("");
+                    }
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
     }
 }

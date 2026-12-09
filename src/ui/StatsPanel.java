@@ -3,6 +3,7 @@ package ui;
 import dao.ClaimDAO;
 import dao.ItemDAO;
 import dao.UserDAO;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
@@ -16,6 +17,7 @@ public class StatsPanel extends JPanel implements Refreshable {
     private final ItemDAO itemDAO = new ItemDAO();
     private final UserDAO userDAO = new UserDAO();
     private final ClaimDAO claimDAO = new ClaimDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private final JPanel statRow = new JPanel(new GridLayout(1, 5, 12, 0));
     private final BarChartPanel barChart = new BarChartPanel();
@@ -42,26 +44,49 @@ public class StatsPanel extends JPanel implements Refreshable {
     }
 
     @Override public void refresh() {
-        try {
-            statRow.removeAll();
-            statRow.add(Theme.statCard("物品总数", String.valueOf(itemDAO.countAll()),
-                    Theme.ACCENT, "box"));
-            statRow.add(Theme.statCard("待认领", String.valueOf(itemDAO.countByStatus("OPEN")),
-                    Theme.WARNING, "clock"));
-            statRow.add(Theme.statCard("已找回", String.valueOf(itemDAO.countByStatus("RESOLVED")),
-                    Theme.SUCCESS, "checkCircle"));
-            statRow.add(Theme.statCard("注册用户", String.valueOf(userDAO.count()),
-                    Theme.INFO, "users"));
-            statRow.add(Theme.statCard("认领申请", String.valueOf(claimDAO.countAll()),
-                    Theme.DANGER, "check"));
-            statRow.revalidate();
-            statRow.repaint();
+        long ticket = seq.next();
+        Async.run(this::load,
+                d -> {
+                    if (!seq.current(ticket)) return;
+                    statRow.removeAll();
+                    statRow.add(Theme.statCard("物品总数", String.valueOf(d.itemTotal),
+                            Theme.ACCENT, "box"));
+                    statRow.add(Theme.statCard("待认领", String.valueOf(d.openCount),
+                            Theme.WARNING, "clock"));
+                    statRow.add(Theme.statCard("已找回", String.valueOf(d.resolvedCount),
+                            Theme.SUCCESS, "checkCircle"));
+                    statRow.add(Theme.statCard("注册用户", String.valueOf(d.userCount),
+                            Theme.INFO, "users"));
+                    statRow.add(Theme.statCard("认领申请", String.valueOf(d.claimCount),
+                            Theme.DANGER, "check"));
+                    statRow.revalidate();
+                    statRow.repaint();
+                    barChart.setData(d.byCategory);
+                    lineChart.setData(d.byMonth);
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
+                            JOptionPane.ERROR_MESSAGE);
+                });
+    }
 
-            barChart.setData(itemDAO.categoryStats());     // [类别名, 数量]
-            lineChart.setData(itemDAO.monthlyStats(6));    // [月份, 失物数, 拾物数]
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
-                    JOptionPane.ERROR_MESSAGE);
-        }
+    /** 后台线程：合并统计页的多次独立查询 */
+    private Stats load() throws SQLException {
+        Stats d = new Stats();
+        d.itemTotal = itemDAO.countAll();
+        d.openCount = itemDAO.countByStatus("OPEN");
+        d.resolvedCount = itemDAO.countByStatus("RESOLVED");
+        d.userCount = userDAO.count();
+        d.claimCount = claimDAO.countAll();
+        d.byCategory = itemDAO.categoryStats();
+        d.byMonth = itemDAO.monthlyStats(6);
+        return d;
+    }
+
+    private static class Stats {
+        int itemTotal, openCount, resolvedCount, userCount, claimCount;
+        java.util.List<Object[]> byCategory = java.util.Collections.emptyList();
+        java.util.List<Object[]> byMonth = java.util.Collections.emptyList();
     }
 }

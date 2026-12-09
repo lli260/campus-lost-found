@@ -3,11 +3,30 @@ package dao;
 import model.Item;
 import util.DBUtil;
 
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** 失物/拾物信息表 DAO */
+/**
+ * 失物/拾物信息表 DAO。
+ *
+ * 改进（对应 BUG-03 / BUG-04 / BUG-05 / BUG-11）：
+ * - 所有写操作都接收 actorId，并在同一事务内通过 {@link Auth} 校验操作者角色与物品归属，
+ *   权限不再只停留在 UI 层；
+ * - {@link #search} 支持"默认不含已下架"，且该条件在 SQL 中下推到 LIMIT 之前，
+ *   避免"先取 500 条再在 Java 里剔除已下架"导致的有效数据被静默截断；
+ * - 新增 {@link #countSearch} 用于给出真实总数与截断提示；
+ * - 智能匹配的地点 LIKE 统一转义通配符（含把数据库列当模式的反向匹配）。
+ */
 public class ItemDAO {
 
     private static final String BASE_SQL =
@@ -35,88 +54,275 @@ public class ItemDAO {
         return it;
     }
 
-    public boolean insert(Item it) throws SQLException {
-        String sql = "INSERT INTO item(type,title,description,category_id,location,event_time,image_path,status,publisher_id) "
-                   + "VALUES (?,?,?,?,?,?,?,?,?)";
-        try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, it.getType());
-            ps.setString(2, it.getTitle());
-            ps.setString(3, it.getDescription());
-            ps.setInt(4, it.getCategoryId());
-            ps.setString(5, it.getLocation());
-            ps.setTimestamp(6, it.getEventTime() == null ? null : Timestamp.valueOf(it.getEventTime()));
-            ps.setString(7, it.getImagePath());
-            ps.setString(8, "OPEN");
-            ps.setInt(9, it.getPublisherId());
-            return ps.executeUpdate() == 1;
-        }
-    }
+    /* ======================= 写操作（均带权限校验） ======================= */
 
-    public boolean update(Item it) throws SQLException {
-        String sql = "UPDATE item SET title=?, description=?, category_id=?, location=?, event_time=?, image_path=? "
-                   + "WHERE id=? AND status='OPEN'";
-        try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, it.getTitle());
-            ps.setString(2, it.getDescription());
-            ps.setInt(3, it.getCategoryId());
-            ps.setString(4, it.getLocation());
-            ps.setTimestamp(5, it.getEventTime() == null ? null : Timestamp.valueOf(it.getEventTime()));
-            ps.setString(6, it.getImagePath());
-            ps.setInt(7, it.getId());
-            return ps.executeUpdate() == 1;
-        }
-    }
-
-    public boolean updateStatus(int id, String status) throws SQLException {
-        String sql = "UPDATE item SET status=? WHERE id=?";
-        try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, status);
-            ps.setInt(2, id);
-            return ps.executeUpdate() == 1;
-        }
-    }
-
-    public boolean delete(int id) throws SQLException {
-        String sql = "DELETE FROM item WHERE id=?";
-        try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            return ps.executeUpdate() == 1;
-        }
-    }
-
-    /**
-     * 下架物品（事务）：物品置 CLOSED（仅 OPEN/CLAIMING 可下架），
-     * 同时拒绝其全部待处理认领申请，避免出现挂在已下架物品上的"僵尸申请"。
-     *
-     * @return 被自动拒绝的申请数量；物品当前状态不允许下架时返回 -1
-     */
-    public int closeItem(int id) throws SQLException {
+    /** 发布信息：发布者必须是操作者本人，且账号处于启用状态 */
+    public Result insert(Item it, int actorId) throws SQLException {
         Connection c = null;
         try {
             c = DBUtil.getConnection();
             c.setAutoCommit(false);
+
+            String role = Auth.role(c, actorId);
+            if (role == null || it.getPublisherId() != actorId) {
+                c.rollback();
+                return Result.of(Result.Code.FORBIDDEN);
+            }
+
+            String sql = "INSERT INTO item(type,title,description,category_id,location,event_time,"
+                       + "image_path,status,publisher_id) VALUES (?,?,?,?,?,?,?,?,?)";
+            int n;
+            try (PreparedStatement ps = c.prepareStatement(sql)) {
+                ps.setString(1, it.getType());
+                ps.setString(2, it.getTitle());
+                ps.setString(3, it.getDescription());
+                ps.setInt(4, it.getCategoryId());
+                ps.setString(5, it.getLocation());
+                ps.setTimestamp(6, it.getEventTime() == null ? null
+                        : Timestamp.valueOf(it.getEventTime()));
+                ps.setString(7, it.getImagePath());
+                ps.setString(8, "OPEN");
+                ps.setInt(9, actorId);
+                n = ps.executeUpdate();
+            }
+            if (n != 1) {
+                c.rollback();
+                return Result.of(Result.Code.INVALID);
+            }
+
+            LogDAO.insert(c, actorId,
+                    "发布" + ("LOST".equals(it.getType()) ? "失物" : "拾物")
+                  + "信息【" + it.getTitle() + "】");
+
+            c.commit();
+            return Result.ok();
+        } catch (SQLException e) {
+            DBUtil.rollback(c);
+            throw e;
+        } finally {
+            DBUtil.closeQuietly(c);
+        }
+    }
+
+    /** 编辑信息：仅发布者本人或管理员，且物品必须仍处于 OPEN 状态 */
+    public Result update(Item it, int actorId) throws SQLException {
+        Connection c = null;
+        try {
+            c = DBUtil.getConnection();
+            c.setAutoCommit(false);
+
+            int publisherId;
+            String status;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT publisher_id, status FROM item WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, it.getId());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) { c.rollback(); return Result.of(Result.Code.NOT_FOUND); }
+                    publisherId = rs.getInt(1);
+                    status = rs.getString(2);
+                }
+            }
+
+            String role = Auth.role(c, actorId);
+            if (!Auth.canManage(role, actorId, publisherId)) {
+                c.rollback();
+                return Result.of(Result.Code.FORBIDDEN);
+            }
+            if (!"OPEN".equals(status)) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);     // 已被认领 / 已下架，不可编辑
+            }
+
+            int n;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE item SET title=?, description=?, category_id=?, location=?, "
+                  + "event_time=?, image_path=? WHERE id=? AND status='OPEN'")) {
+                ps.setString(1, it.getTitle());
+                ps.setString(2, it.getDescription());
+                ps.setInt(3, it.getCategoryId());
+                ps.setString(4, it.getLocation());
+                ps.setTimestamp(5, it.getEventTime() == null ? null
+                        : Timestamp.valueOf(it.getEventTime()));
+                ps.setString(6, it.getImagePath());
+                ps.setInt(7, it.getId());
+                n = ps.executeUpdate();
+            }
+            if (n != 1) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);
+            }
+
+            LogDAO.insert(c, actorId, "更新信息【" + it.getTitle() + "】");
+
+            c.commit();
+            return Result.ok();
+        } catch (SQLException e) {
+            DBUtil.rollback(c);
+            throw e;
+        } finally {
+            DBUtil.closeQuietly(c);
+        }
+    }
+
+    /**
+     * 下架物品（事务）：物品置 CLOSED（仅 OPEN / CLAIMING 可下架），
+     * 同时拒绝其全部待处理认领申请，避免出现挂在已下架物品上的"僵尸申请"。
+     *
+     * @return 成功时 value 为被自动拒绝的申请数量
+     */
+    public Result closeItem(int id, int actorId) throws SQLException {
+        Connection c = null;
+        try {
+            c = DBUtil.getConnection();
+            c.setAutoCommit(false);
+
+            int publisherId;
+            String status, title;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT publisher_id, status, title FROM item WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) { c.rollback(); return Result.of(Result.Code.NOT_FOUND); }
+                    publisherId = rs.getInt(1);
+                    status = rs.getString(2);
+                    title = rs.getString(3);
+                }
+            }
+
+            String role = Auth.role(c, actorId);
+            if (!Auth.canManage(role, actorId, publisherId)) {
+                c.rollback();
+                return Result.of(Result.Code.FORBIDDEN);
+            }
+            if (!"OPEN".equals(status) && !"CLAIMING".equals(status)) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);
+            }
+
             int rejected;
             try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE claim SET status='REJECTED', handled_at=NOW() WHERE item_id=? AND status='PENDING'")) {
+                    "UPDATE claim SET status='REJECTED', handled_at=NOW() "
+                  + "WHERE item_id=? AND status='PENDING'")) {
                 ps.setInt(1, id);
                 rejected = ps.executeUpdate();
             }
+
             int updated;
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE item SET status='CLOSED' WHERE id=? AND status IN ('OPEN','CLAIMING')")) {
                 ps.setInt(1, id);
                 updated = ps.executeUpdate();
             }
-            if (updated == 0) { DBUtil.rollback(c); return -1; }
+            if (updated != 1) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);
+            }
+
+            LogDAO.insert(c, actorId, "下架信息【" + title + "】"
+                    + (rejected > 0 ? "，同时拒绝 " + rejected + " 条待处理申请" : ""));
+
             c.commit();
-            return rejected;
+            return Result.ok(rejected);
         } catch (SQLException e) {
             DBUtil.rollback(c);
             throw e;
         } finally {
-            if (c != null) try { c.close(); } catch (SQLException ignored) { }
+            DBUtil.closeQuietly(c);
         }
     }
+
+    /** 删除物品：仅发布者本人或管理员；相关认领记录随外键级联删除 */
+    public Result delete(int id, int actorId) throws SQLException {
+        Connection c = null;
+        try {
+            c = DBUtil.getConnection();
+            c.setAutoCommit(false);
+
+            int publisherId;
+            String title;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT publisher_id, title FROM item WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) { c.rollback(); return Result.of(Result.Code.NOT_FOUND); }
+                    publisherId = rs.getInt(1);
+                    title = rs.getString(2);
+                }
+            }
+
+            String role = Auth.role(c, actorId);
+            if (!Auth.canManage(role, actorId, publisherId)) {
+                c.rollback();
+                return Result.of(Result.Code.FORBIDDEN);
+            }
+
+            int n;
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM item WHERE id=?")) {
+                ps.setInt(1, id);
+                n = ps.executeUpdate();
+            }
+            if (n != 1) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);
+            }
+
+            LogDAO.insert(c, actorId, "删除信息【" + title + "】");
+
+            c.commit();
+            return Result.ok();
+        } catch (SQLException e) {
+            DBUtil.rollback(c);
+            throw e;
+        } finally {
+            DBUtil.closeQuietly(c);
+        }
+    }
+
+    /** 直接指定状态（仅管理员，用于运维 / 数据修复场景） */
+    public Result updateStatus(int id, String status, int actorId) throws SQLException {
+        Connection c = null;
+        try {
+            c = DBUtil.getConnection();
+            c.setAutoCommit(false);
+
+            if (!Auth.isAdmin(Auth.role(c, actorId))) {
+                c.rollback();
+                return Result.of(Result.Code.FORBIDDEN);
+            }
+
+            String title;
+            try (PreparedStatement ps = c.prepareStatement("SELECT title FROM item WHERE id=? FOR UPDATE")) {
+                ps.setInt(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) { c.rollback(); return Result.of(Result.Code.NOT_FOUND); }
+                    title = rs.getString(1);
+                }
+            }
+
+            int n;
+            try (PreparedStatement ps = c.prepareStatement("UPDATE item SET status=? WHERE id=?")) {
+                ps.setString(1, status);
+                ps.setInt(2, id);
+                n = ps.executeUpdate();
+            }
+            if (n != 1) {
+                c.rollback();
+                return Result.of(Result.Code.STATE_CHANGED);
+            }
+
+            LogDAO.insert(c, actorId, "将信息【" + title + "】状态改为 " + status);
+
+            c.commit();
+            return Result.ok();
+        } catch (SQLException e) {
+            DBUtil.rollback(c);
+            throw e;
+        } finally {
+            DBUtil.closeQuietly(c);
+        }
+    }
+
+    /* ======================= 查询 ======================= */
 
     public Item findById(int id) throws SQLException {
         String sql = BASE_SQL + " WHERE i.id = ?";
@@ -129,22 +335,20 @@ public class ItemDAO {
     }
 
     /**
-     * 综合查询（全部条件可空）：类型 / 类别 / 状态 / 关键词 / 地点 / 发布人，按时间倒序取前 limit 条
+     * 综合查询（全部条件可空）：类型 / 类别 / 状态 / 关键词 / 地点 / 发布人，
+     * 按时间倒序取前 limit 条。
+     *
+     * @param excludeClosed 为 true 时在 SQL 中排除已下架信息（该过滤发生在 LIMIT 之前，
+     *                      因此不会因为已下架记录占满 limit 而漏掉更早的有效记录）
      */
     public List<Item> search(String type, Integer categoryId, String status,
                              String keyword, String location,
-                             Integer publisherId, int limit) throws SQLException {
-        StringBuilder sql = new StringBuilder(BASE_SQL + " WHERE 1=1");
+                             Integer publisherId, int limit, boolean excludeClosed) throws SQLException {
+        StringBuilder sql = new StringBuilder(BASE_SQL);
         List<Object> params = new ArrayList<>();
-        if (type != null && !type.isEmpty())              { sql.append(" AND i.type = ?");           params.add(type); }
-        if (categoryId != null && categoryId > 0)         { sql.append(" AND i.category_id = ?");    params.add(categoryId); }
-        if (status != null && !status.isEmpty())          { sql.append(" AND i.status = ?");         params.add(status); }
-        if (keyword != null && !keyword.trim().isEmpty()) { sql.append(" AND (i.title LIKE ? ESCAPE '!' OR i.description LIKE ? ESCAPE '!')");
-            String like = "%" + DBUtil.escapeLike(keyword.trim()) + "%"; params.add(like); params.add(like); }
-        if (location != null && !location.trim().isEmpty()) { sql.append(" AND i.location LIKE ? ESCAPE '!'");
-            params.add("%" + DBUtil.escapeLike(location.trim()) + "%"); }
-        if (publisherId != null)                          { sql.append(" AND i.publisher_id = ?");   params.add(publisherId); }
-        sql.append(" ORDER BY i.created_at DESC LIMIT ?");
+        appendWhere(sql, params, type, categoryId, status, keyword, location, publisherId,
+                excludeClosed);
+        sql.append(" ORDER BY i.created_at DESC, i.id DESC LIMIT ?");
         params.add(limit);
         try (Connection c = DBUtil.getConnection();
              PreparedStatement ps = c.prepareStatement(sql.toString())) {
@@ -157,9 +361,68 @@ public class ItemDAO {
         }
     }
 
+    /** 与 {@link #search} 相同条件下的总条数，用于"已达上限"提示 */
+    public int countSearch(String type, Integer categoryId, String status,
+                           String keyword, String location,
+                           Integer publisherId, boolean excludeClosed) throws SQLException {
+        StringBuilder sql = new StringBuilder(
+                "SELECT COUNT(*) FROM item i JOIN category c ON i.category_id = c.id "
+              + "JOIN user u ON i.publisher_id = u.id ");
+        List<Object> params = new ArrayList<>();
+        appendWhere(sql, params, type, categoryId, status, keyword, location, publisherId,
+                excludeClosed);
+        try (Connection c = DBUtil.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            for (int i = 0; i < params.size(); i++) ps.setObject(i + 1, params.get(i));
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    private void appendWhere(StringBuilder sql, List<Object> params,
+                             String type, Integer categoryId, String status,
+                             String keyword, String location, Integer publisherId,
+                             boolean excludeClosed) {
+        sql.append(" WHERE 1=1");
+        if (type != null && !type.isEmpty()) {
+            sql.append(" AND i.type = ?");
+            params.add(type);
+        }
+        if (categoryId != null && categoryId > 0) {
+            sql.append(" AND i.category_id = ?");
+            params.add(categoryId);
+        }
+        if (status != null && !status.isEmpty()) {
+            sql.append(" AND i.status = ?");
+            params.add(status);
+        } else if (excludeClosed) {
+            sql.append(" AND i.status <> 'CLOSED'");
+        }
+        if (keyword != null && !keyword.trim().isEmpty()) {
+            sql.append(" AND (i.title LIKE ? ESCAPE '!' OR i.description LIKE ? ESCAPE '!')");
+            String like = "%" + DBUtil.escapeLike(keyword.trim()) + "%";
+            params.add(like);
+            params.add(like);
+        }
+        if (location != null && !location.trim().isEmpty()) {
+            sql.append(" AND i.location LIKE ? ESCAPE '!'");
+            params.add("%" + DBUtil.escapeLike(location.trim()) + "%");
+        }
+        if (publisherId != null) {
+            sql.append(" AND i.publisher_id = ?");
+            params.add(publisherId);
+        }
+    }
+
     /**
      * 智能匹配：为一条失物(拾物)推荐相反类型、同类别、地点相近、
-     * 时间相差 7 天以内的在架记录
+     * 时间相差 7 天以内的在架记录。
+     *
+     * 地点双向匹配都已转义 LIKE 通配符：
+     * - 正向：目标地点作为模式，% / _ / ! 按普通字符处理；
+     * - 反向：数据库列作为模式，先在 SQL 中把列文本转义，避免列值里的 % / _ 扩大匹配范围。
      */
     public List<Item> findMatches(Item target, int limit) throws SQLException {
         StringBuilder sql = new StringBuilder(BASE_SQL
@@ -176,12 +439,14 @@ public class ItemDAO {
         String loc = target.getLocation() == null ? "" : target.getLocation().trim();
         if (!loc.isEmpty()) {
             // 第二个分支要求对方记录的 location 非空，否则 CONCAT 结果为 '%%' 会匹配任何目标地点
-            sql.append(" AND (i.location LIKE ? "
-                     + "OR (i.location IS NOT NULL AND i.location <> '' AND ? LIKE CONCAT('%', i.location, '%')))");
-            params.add("%" + loc + "%");
+            sql.append(" AND (i.location LIKE ? ESCAPE '!' "
+                     + "OR (i.location IS NOT NULL AND i.location <> '' "
+                     + "AND ? LIKE CONCAT('%', " + DBUtil.escapeLikeColumn("i.location")
+                     + ", '%') ESCAPE '!'))");
+            params.add("%" + DBUtil.escapeLike(loc) + "%");
             params.add(loc);
         }
-        sql.append(" ORDER BY i.created_at DESC LIMIT ?");
+        sql.append(" ORDER BY i.created_at DESC, i.id DESC LIMIT ?");
         params.add(limit);
         try (Connection c = DBUtil.getConnection();
              PreparedStatement ps = c.prepareStatement(sql.toString())) {
@@ -194,7 +459,21 @@ public class ItemDAO {
         }
     }
 
-    /* ---------------- 统计 ---------------- */
+    /** 某个图片是否仍被任何物品引用（用于安全清理孤儿文件） */
+    public boolean isImageReferenced(String imagePath) throws SQLException {
+        if (imagePath == null || imagePath.trim().isEmpty()) return false;
+        try (Connection c = DBUtil.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT COUNT(*) FROM item WHERE image_path=?")) {
+            ps.setString(1, imagePath);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    /* ======================= 统计 ======================= */
 
     public int countAll() throws SQLException {
         try (Connection c = DBUtil.getConnection();
@@ -235,15 +514,15 @@ public class ItemDAO {
                    + "SUM(type='LOST') lost, SUM(type='FOUND') found "
                    + "FROM item WHERE created_at >= ? GROUP BY m ORDER BY m";
         try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setTimestamp(1, Timestamp.valueOf(java.time.LocalDate.now()
+            ps.setTimestamp(1, Timestamp.valueOf(LocalDate.now()
                     .minusMonths(months - 1L).withDayOfMonth(1).atStartOfDay()));
             try (ResultSet rs = ps.executeQuery()) {
-                java.util.Map<String, Object[]> found = new java.util.LinkedHashMap<>();
+                Map<String, Object[]> found = new LinkedHashMap<>();
                 while (rs.next()) {
                     found.put(rs.getString(1), new Object[]{rs.getString(1), rs.getInt(2), rs.getInt(3)});
                 }
                 List<Object[]> list = new ArrayList<>();
-                java.time.YearMonth ym = java.time.YearMonth.now().minusMonths(months - 1L);
+                YearMonth ym = YearMonth.now().minusMonths(months - 1L);
                 for (int i = 0; i < months; i++) {
                     String key = ym.toString();
                     list.add(found.getOrDefault(key, new Object[]{key, 0, 0}));

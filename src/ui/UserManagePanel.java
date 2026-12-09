@@ -1,16 +1,22 @@
 package ui;
 
-import dao.LogDAO;
+import dao.Result;
 import dao.UserDAO;
 import model.Item;
 import model.User;
+import util.Async;
 import util.DBUtil;
 import util.Theme;
 
-import javax.swing.*;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
-import java.awt.*;
-import java.sql.SQLException;
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,6 +25,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
 
     private final User user;                       // 当前登录的管理员
     private final UserDAO userDAO = new UserDAO();
+    private final Async.Seq seq = new Async.Seq();
 
     private JTextField searchField;
     private DefaultTableModel model;
@@ -52,7 +59,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         topBtns.add(search);
         JPanel topSouth = new JPanel(new BorderLayout());
         topSouth.setOpaque(false);
-        topSouth.setBorder(BorderFactory.createEmptyBorder(14, 0, 0, 0));
+        topSouth.setBorder(javax.swing.BorderFactory.createEmptyBorder(14, 0, 0, 0));
         topSouth.add(topBtns, BorderLayout.EAST);
         top.add(topSouth, BorderLayout.SOUTH);
         add(top, BorderLayout.NORTH);
@@ -73,7 +80,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         // 操作按钮
         JPanel bar = new JPanel(new BorderLayout());
         bar.setOpaque(false);
-        bar.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        bar.setBorder(javax.swing.BorderFactory.createEmptyBorder(12, 0, 0, 0));
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         btns.setOpaque(false);
@@ -99,7 +106,7 @@ public class UserManagePanel extends JPanel implements Refreshable {
         btns.add(refreshBtn);
         bar.add(btns, BorderLayout.WEST);
 
-        countLabel = Theme.hint("共 0 位用户");
+        countLabel = Theme.hint("正在加载…");
         bar.add(countLabel, BorderLayout.EAST);
         card.add(bar, BorderLayout.SOUTH);
     }
@@ -123,12 +130,13 @@ public class UserManagePanel extends JPanel implements Refreshable {
         if (JOptionPane.showConfirmDialog(this,
                 "确定" + word + "用户 " + u.getUsername() + " 吗？", "确认",
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-        try {
-            userDAO.updateStatus(u.getId(), to);
-            LogDAO.insert(user.getId(), word + "用户 " + u.getUsername());
-            Toast.show(this, "已" + word + "用户 " + u.getUsername());
-            load();
-        } catch (SQLException ex) { dbErr(ex); }
+        Async.run(() -> userDAO.updateStatus(u.getId(), to, user.getId()),
+                r -> {
+                    if (!r.isOk()) { warn(word + "失败：" + r.message()); load(); return; }
+                    Toast.show(this, "已" + word + "用户 " + u.getUsername());
+                    load();
+                },
+                this::dbErr);
     }
 
     private void setRole(String to) {
@@ -144,46 +152,68 @@ public class UserManagePanel extends JPanel implements Refreshable {
         if (JOptionPane.showConfirmDialog(this,
                 "确定将用户 " + u.getUsername() + " " + word + "吗？", "确认",
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-        try {
-            userDAO.updateRole(u.getId(), to);
-            LogDAO.insert(user.getId(), "将用户 " + u.getUsername() + " " + word);
-            Toast.show(this, "已" + word);
-            load();
-        } catch (SQLException ex) { dbErr(ex); }
+        Async.run(() -> userDAO.updateRole(u.getId(), to, user.getId()),
+                r -> {
+                    if (!r.isOk()) { warn(word + "失败：" + r.message()); load(); return; }
+                    Toast.show(this, "已" + word);
+                    load();
+                },
+                this::dbErr);
     }
 
+    /**
+     * 重置密码：生成随机一次性密码（不再是固定的 123456），
+     * 并要求该用户下次登录时自行修改。
+     */
     private void resetPassword() {
         User u = selected();
         if (u == null) { warn("请先选择一个用户"); return; }
         if (JOptionPane.showConfirmDialog(this,
-                "确定将用户 " + u.getUsername() + " 的密码重置为 123456 吗？", "确认",
+                "确定为用户 " + u.getUsername() + " 生成随机一次性密码吗？\n"
+              + "该用户下次登录时必须修改密码。", "确认",
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
-        try {
-            userDAO.resetPassword(u.getId());
-            LogDAO.insert(user.getId(), "重置用户 " + u.getUsername() + " 的密码");
-            Toast.show(this, "密码已重置为 123456");
-        } catch (SQLException ex) { dbErr(ex); }
+        Async.run(() -> userDAO.resetPassword(u.getId(), user.getId()),
+                temp -> {
+                    if (temp == null) {
+                        warn("重置失败：没有权限或用户不存在");
+                        return;
+                    }
+                    JOptionPane.showMessageDialog(this,
+                            "用户 " + u.getUsername() + " 的一次性密码为：\n\n    " + temp
+                          + "\n\n请转告该用户，并提醒其登录后立即修改密码。",
+                            "密码已重置", JOptionPane.INFORMATION_MESSAGE);
+                    Toast.show(this, "密码已重置");
+                },
+                this::dbErr);
     }
 
     private void load() {
-        try {
-            users = userDAO.list(searchField.getText());
-            model.setRowCount(0);
-            for (User u : users) {
-                model.addRow(new Object[]{
-                        u.getId(), u.getUsername(), nz(u.getRealName()), nz(u.getPhone()),
-                        nz(u.getEmail()), u.getRole(), u.getStatus(),
-                        u.getCreatedAt() == null ? "" : u.getCreatedAt().format(Item.FMT)});
-            }
-            countLabel.setText("共 " + users.size() + " 位用户");
-        } catch (SQLException ex) { dbErr(ex); }
+        long ticket = seq.next();
+        String keyword = searchField.getText();
+        Async.run(() -> userDAO.list(keyword),
+                list -> {
+                    if (!seq.current(ticket)) return;
+                    users = list;
+                    model.setRowCount(0);
+                    for (User u : users) {
+                        model.addRow(new Object[]{
+                                u.getId(), u.getUsername(), nz(u.getRealName()), nz(u.getPhone()),
+                                nz(u.getEmail()), u.getRole(), u.getStatus(),
+                                u.getCreatedAt() == null ? "" : u.getCreatedAt().format(Item.FMT)});
+                    }
+                    countLabel.setText("共 " + users.size() + " 位用户");
+                },
+                ex -> {
+                    if (!seq.current(ticket)) return;
+                    dbErr(ex);
+                });
     }
 
     @Override public void refresh() { load(); }
 
     private void warn(String m) { JOptionPane.showMessageDialog(this, m); }
 
-    private void dbErr(SQLException ex) {
+    private void dbErr(Throwable ex) {
         JOptionPane.showMessageDialog(this, DBUtil.friendly(ex), "数据库错误",
                 JOptionPane.ERROR_MESSAGE);
     }
