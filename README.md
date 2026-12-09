@@ -1,6 +1,8 @@
 # 校园失物招领管理系统
 
-Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物招领平台，采用经典三层架构（ui / dao / model / util），包含双角色权限、认领流转闭环、智能匹配推荐、自绘统计图表等亮点功能，界面为自研扁平化主题。
+Java 期末课程设计：基于 **Java Swing + 嵌入式 H2 + JDBC** 的校园失物招领平台，采用经典三层架构（ui / dao / model / util），包含双角色权限、认领流转闭环、智能匹配推荐、自绘统计图表等亮点功能，界面为自研扁平化主题。数据库随程序内置（H2 文件库），可打包成**无需安装 JDK / MySQL、双击即用**的单文件 exe。
+
+> 📦 免安装单文件 exe 下载：<https://github.com/lli260/campus-lost-found/releases/latest>
 
 ## 功能清单
 
@@ -22,7 +24,7 @@ Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物
 ## 技术栈
 
 - **界面**：Java Swing（JDK 自带，无第三方 UI 库），自绘圆角按钮、状态徽章、统计卡片、柱状图 / 折线图
-- **数据库**：MySQL 8.x，JDBC（mysql-connector-j 8.4）
+- **数据库**：嵌入式 H2 2.3（纯 Java，无需安装服务，数据保存在用户目录），JDBC 访问
 - **架构**：三层架构 `ui`（界面）→ `dao`（数据访问）→ `model`（实体），工具类在 `util`
 - **安全**：PBKDF2-HMAC-SHA256 加盐慢哈希 + 恒定时间比较（兼容历史无盐 SHA-256，登录后自动升级）；
   SQL 全部使用 PreparedStatement 预编译防注入；LIKE 通配符统一转义
@@ -32,59 +34,41 @@ Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物
 
 ## 环境要求
 
-- JDK 8 及以上（开发环境为 JDK 21）
-- MySQL 8.x
-- Windows / macOS / Linux 均可
+- **打包后的 exe**：Windows 10/11，无需 JDK、无需 MySQL、无需任何配置
+- **源码方式运行**：JDK 11 及以上（开发环境为 JDK 21）
+- **重新打包 exe**：JDK 21（jpackage）+ .NET Framework 4.x；7-Zip 可选
 
-## 初始化步骤
+## 运行方式
 
-1. **执行数据库脚本**：
+### A. 直接运行单文件 exe（推荐）
 
-   - **全新安装**（会重建整个 `campus_lost_found` 库，**请先确认库里没有需要保留的数据**）：
-     ```bash
-     mysql --default-character-set=utf8mb4 -uroot -p < sql/schema.sql
-     ```
-     > 必须带 `--default-character-set=utf8mb4`，否则中文种子数据会因编码问题导入失败。
-     > 或在 Navicat / IDEA Database 工具中直接执行 `sql/schema.sql`。
+双击 `dist\校园失物招领.exe`：
 
-   - **已有数据库升级**（不丢数据，**推荐先备份**）：
-     ```bash
-     mysqldump --single-transaction -uroot -p campus_lost_found > backup.sql
-     mysql --default-character-set=utf8mb4 -uroot -p campus_lost_found < sql/migrate.sql
-     ```
-     `sql/migrate.sql` 会补齐缺失字段、加上 CHECK 约束 / 索引 / 唯一约束，并把密码字段加宽。
+1. 首次启动会把内置的 Java 运行时解压到 `%LOCALAPPDATA%\CampusLostFound\app`（约几秒）；
+2. 数据库文件、上传的图片、日志都保存在 `%LOCALAPPDATA%\CampusLostFound` 下；
+3. 首次打开自动建表并写入演示数据，直接登录即可。
 
-2. **配置数据库连接**：若仓库中没有 `db.properties`，先复制模板 `db.properties.example` 为 `db.properties`，再修改：
-   ```properties
-   url=jdbc:mysql://localhost:3306/campus_lost_found?...
-   user=root
-   password=你的MySQL密码     ← 一定要改成自己的密码
-   ```
-   > 配置文件缺失时程序会直接报出明确错误，不再静默回退到 `root/root`。
+换电脑时只需拷贝这一个 exe 文件；卸载时删除 `%LOCALAPPDATA%\CampusLostFound` 目录即可。
 
-3. **编译运行**：
-   - 方式一（脚本）：双击 `compile.bat` 编译，再双击 `run.bat` 运行
-   - 方式二（IDEA）：打开项目 → Project Structure 将 `lib/mysql-connector-j-8.4.0.jar` 加入依赖 → 运行 `src/ui/Main.java`
+### B. 源码方式运行（开发）
 
-> 若 `lib/` 下缺少驱动 jar，请到 Maven 中央仓库下载：
-> https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/8.4.0/mysql-connector-j-8.4.0.jar
+双击 `compile.bat` 编译，再双击 `run.bat` 启动。数据库同样是嵌入式的，数据默认存放在
+`%LOCALAPPDATA%\CampusLostFound`，可用 `-Dcampus.home=目录` 覆盖。
+
+> `sql/schema.sql`、`sql/migrate.sql`、`db.properties.example` 是早期 MySQL 版遗留文件，仅作参考；
+> 当前版本使用 `sql/schema-h2.sql` + `sql/seed-h2.sql` 自动初始化，不再需要 MySQL。
 
 ## 测试
 
 - **纯逻辑单元测试**（不需要数据库）：
   ```bash
-  javac -encoding UTF-8 -cp bin/classes -d bin/classes test/UnitTests.java
-  java -cp bin/classes UnitTests
+  javac -encoding UTF-8 -cp "lib/*" -d bin test/UnitTests.java
+  java -cp "bin;lib/*" UnitTests
   ```
 - **数据库回归测试**（覆盖并发审核、权限边界、已下架过滤、LIKE 转义等）：
   ```bash
-  # 先建一个独立的测试库，脚本只会连接库名包含 test 的数据库
-  mysql --default-character-set=utf8mb4 -uroot -p -e "CREATE DATABASE campus_lost_found_test DEFAULT CHARACTER SET utf8mb4;"
-  mysql --default-character-set=utf8mb4 -uroot -p campus_lost_found_test < sql/schema.sql
-  # 再运行（把 url 指向测试库）
-  java -Dcampus.db.url="jdbc:mysql://localhost:3306/campus_lost_found_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8&useUnicode=true" \
-       -Dcampus.db.user=root -Dcampus.db.password=你的密码 \
-       -cp "bin/classes;lib/*" DbRegressionTest
+  # 使用临时目录下的 H2 数据库，不会影响正式数据
+  java -Dcampus.home="%TEMP%\campus-lost-found-test" -cp "bin;lib/*" DbRegressionTest
   ```
   也可以直接双击 `test.bat`（会依次编译并运行两套测试）。
 
@@ -101,22 +85,28 @@ Java 期末课程设计：基于 **Java Swing + MySQL 8 + JDBC** 的校园失物
 
 ```
 campus-lost-found/
-├── db.properties              # 数据库连接配置（需改 password）
-├── compile.bat / run.bat      # 一键编译 / 运行脚本
-├── test.bat                   # 一键运行单元测试 + 数据库回归测试
-├── sql/schema.sql             # 全新建库建表 + 种子数据（6 张表）
-├── sql/migrate.sql            # 已有数据库的增量升级脚本（不丢数据）
-├── lib/mysql-connector-j-8.4.0.jar
-├── resources/campus-map.jpg   # 校园地图底图（河南工业大学）
-├── test/                      # 测试代码
-│   ├── UnitTests              # 纯逻辑单元测试（不需要数据库）
-│   └── DbRegressionTest       # 数据库回归测试（并发 / 权限 / 过滤 / 转义）
+├── dist/校园失物招领.exe       # 单文件版（内置 Java 运行时 + H2），双击即用
+├── packaging/                  # 单文件 exe 打包脚本与启动器
+│   ├── build-exe.ps1           # 一键打包：编译 → jpackage → 单文件 exe
+│   ├── Launcher.cs             # 自解压启动器（首次解压运行时到用户目录）
+│   └── icon.ico / icon.png
+├── compile.bat / run.bat       # 源码方式：一键编译 / 运行
+├── test.bat                    # 一键运行单元测试 + 数据库回归测试
+├── sql/schema-h2.sql           # 嵌入式 H2 建表脚本（首次运行自动执行）
+├── sql/seed-h2.sql             # 演示数据（仅在空库时写入）
+├── sql/schema.sql              # 早期 MySQL 版建库脚本（仅存档参考）
+├── sql/migrate.sql             # 早期 MySQL 版升级脚本（仅存档参考）
+├── lib/h2-2.3.232.jar          # 嵌入式数据库驱动
+├── resources/campus-map.jpg    # 校园地图底图（河南工业大学）
+├── test/                       # 测试代码
+│   ├── UnitTests               # 纯逻辑单元测试（不需要数据库）
+│   └── DbRegressionTest        # 数据库回归测试（并发 / 权限 / 过滤 / 转义）
 └── src/
-    ├── ui/                    # 界面层（Swing）
-    │   ├── Main               # 程序入口
+    ├── ui/                     # 界面层（Swing）
+    │   ├── Main                # 程序入口
     │   ├── LoginFrame / RegisterDialog / ChangePasswordDialog / MainFrame
     │   ├── HomePanel / HallPanel / PublishDialog / ItemDetailDialog
-    │   ├── ImageViewerDialog  # 图片查看器（缩放 / 拖拽 / 原图）
+    │   ├── ImageViewerDialog   # 图片查看器（缩放 / 拖拽 / 原图）
     │   ├── CampusMapPanel / MapCanvas / LocationPickerDialog   # 校园地图
     │   ├── ClaimApplyDialog / ClaimsManageDialog
     │   ├── MyItemsPanel / MyClaimsPanel / NoticePanel
@@ -124,22 +114,35 @@ campus-lost-found/
     │   ├── BarChartPanel / LineChartPanel   # 自绘图表
     │   ├── Toast                            # 轻量提示条
     │   └── Refreshable                      # 面板刷新接口
-    ├── dao/                   # 数据访问层
+    ├── dao/                    # 数据访问层
     │   ├── UserDAO / CategoryDAO / ItemDAO
-    │   ├── ClaimDAO           # 含认领流转事务
+    │   ├── ClaimDAO            # 含认领流转事务
     │   ├── NoticeDAO / LogDAO
-    │   ├── Auth               # 事务内操作者身份校验
-    │   └── Result             # 统一的操作结果（区分失败原因）
-    ├── model/                 # 实体层（User/Category/Item/Claim/Notice/OperLog）
-    └── util/                  # 工具层
-        ├── DBUtil             # 连接管理 + 异常翻译 + LIKE 转义
-        ├── Async              # 后台执行数据库 I/O + 请求序号守卫
-        ├── SecurityUtil       # PBKDF2 加盐哈希 / 随机一次性密码
-        ├── ImageUtil          # 图片校验 / 存储根目录 / 加载 / 清理
-        ├── CampusMap          # 校园地图底图 + 42 个地点坐标 + 地点文本匹配
-        ├── Icons              # 矢量图标库（Java2D 绘制）
-        └── Theme              # 全局 UI 主题（配色 / 字体 / 组件工厂）
+    │   ├── Auth                # 事务内操作者身份校验
+    │   └── Result              # 统一的操作结果（区分失败原因）
+    ├── model/                  # 实体层（User/Category/Item/Claim/Notice/OperLog）
+    └── util/                   # 工具层
+        ├── DBUtil              # H2 连接管理 / 自动建库 / 异常翻译 / LIKE 转义
+        ├── Async               # 后台执行数据库 I/O + 请求序号守卫
+        ├── SecurityUtil        # PBKDF2 加盐哈希 / 随机一次性密码
+        ├── ImageUtil           # 图片校验 / 存储根目录 / 加载 / 清理
+        ├── CampusMap           # 校园地图底图 + 42 个地点坐标 + 地点文本匹配
+        ├── Icons               # 矢量图标库（Java2D 绘制）
+        └── Theme               # 全局 UI 主题（配色 / 字体 / 组件工厂）
 ```
+
+## 打包成单文件 exe
+
+```powershell
+pwsh -File packaging\build-exe.ps1
+```
+
+脚本会依次：编译源码 → 合并 H2 驱动为可执行 jar → `jpackage` 生成内置 Java 运行时的应用目录
+→ 压缩为 payload → 用 .NET 编译器封装成 `dist\校园失物招领.exe`。
+
+- 目标电脑**不需要 JDK、MySQL 或任何配置**；
+- 单文件首次运行会自解压到 `%LOCALAPPDATA%\CampusLostFound\app`，数据存放在 `%LOCALAPPDATA%\CampusLostFound`；
+- 打包产物不包含 `db.properties`、本地图片等个人信息。
 
 ## 设计亮点
 

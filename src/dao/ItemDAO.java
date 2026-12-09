@@ -441,8 +441,8 @@ public class ItemDAO {
             // 第二个分支要求对方记录的 location 非空，否则 CONCAT 结果为 '%%' 会匹配任何目标地点
             sql.append(" AND (i.location LIKE ? ESCAPE '!' "
                      + "OR (i.location IS NOT NULL AND i.location <> '' "
-                     + "AND ? LIKE CONCAT('%', " + DBUtil.escapeLikeColumn("i.location")
-                     + ", '%') ESCAPE '!'))");
+                     + "AND ? LIKE CONCAT(CONCAT('%', " + DBUtil.escapeLikeColumn("i.location")
+                     + "), '%') ESCAPE '!'))");
             params.add("%" + DBUtil.escapeLike(loc) + "%");
             params.add(loc);
         }
@@ -508,28 +508,35 @@ public class ItemDAO {
         }
     }
 
-    /** 近 months 个月发布趋势: [月份yyyy-MM, 失物数, 拾物数]（缺失月份补 0） */
+    /**
+     * 近 months 个月发布趋势: [月份yyyy-MM, 失物数, 拾物数]（缺失月份补 0）。
+     * 按月聚合放在 Java 侧完成，避免依赖具体数据库的日期格式化函数。
+     */
     public List<Object[]> monthlyStats(int months) throws SQLException {
-        String sql = "SELECT DATE_FORMAT(created_at, '%Y-%m') m, "
-                   + "SUM(type='LOST') lost, SUM(type='FOUND') found "
-                   + "FROM item WHERE created_at >= ? GROUP BY m ORDER BY m";
+        String sql = "SELECT created_at, type FROM item WHERE created_at >= ?";
+        Map<String, int[]> agg = new LinkedHashMap<>();
         try (Connection c = DBUtil.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setTimestamp(1, Timestamp.valueOf(LocalDate.now()
                     .minusMonths(months - 1L).withDayOfMonth(1).atStartOfDay()));
             try (ResultSet rs = ps.executeQuery()) {
-                Map<String, Object[]> found = new LinkedHashMap<>();
                 while (rs.next()) {
-                    found.put(rs.getString(1), new Object[]{rs.getString(1), rs.getInt(2), rs.getInt(3)});
+                    Timestamp ts = rs.getTimestamp(1);
+                    if (ts == null) continue;
+                    String key = YearMonth.from(ts.toLocalDateTime()).toString();
+                    int[] cnt = agg.computeIfAbsent(key, k -> new int[2]);
+                    if ("LOST".equals(rs.getString(2))) cnt[0]++;
+                    else if ("FOUND".equals(rs.getString(2))) cnt[1]++;
                 }
-                List<Object[]> list = new ArrayList<>();
-                YearMonth ym = YearMonth.now().minusMonths(months - 1L);
-                for (int i = 0; i < months; i++) {
-                    String key = ym.toString();
-                    list.add(found.getOrDefault(key, new Object[]{key, 0, 0}));
-                    ym = ym.plusMonths(1);
-                }
-                return list;
             }
         }
+        List<Object[]> list = new ArrayList<>();
+        YearMonth ym = YearMonth.now().minusMonths(months - 1L);
+        for (int i = 0; i < months; i++) {
+            String key = ym.toString();
+            int[] cnt = agg.getOrDefault(key, new int[2]);
+            list.add(new Object[]{key, cnt[0], cnt[1]});
+            ym = ym.plusMonths(1);
+        }
+        return list;
     }
 }

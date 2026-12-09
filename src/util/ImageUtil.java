@@ -62,16 +62,9 @@ public final class ImageUtil {
         return root;
     }
 
-    /** 应用主目录：优先系统属性 campus.home，其次向上查找含 db.properties 的目录 */
+    /** 应用数据根目录（数据库、图片、日志都放在这里） */
     private static File appHome() {
-        String prop = System.getProperty("campus.home");
-        if (prop != null && !prop.trim().isEmpty()) return new File(prop.trim());
-        File dir = new File(".").getAbsoluteFile();
-        for (int i = 0; i < 4 && dir != null; i++) {
-            if (new File(dir, "db.properties").isFile()) return dir;
-            dir = dir.getParentFile();
-        }
-        return new File(".").getAbsoluteFile();
+        return DBUtil.home();
     }
 
     /** 把数据库中保存的值解析成实际文件；兼容绝对路径、images/ 前缀与纯文件名 */

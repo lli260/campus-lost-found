@@ -1,5 +1,7 @@
 # 构建产物
 bin/
+build/
+dist/
 test-classes/
 sources.txt
 *.class

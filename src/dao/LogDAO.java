@@ -95,7 +95,7 @@ public class LogDAO {
     /** 本地补偿：即使数据库日志表不可用，也留下一条可追溯的记录 */
     private static void appendFallback(String line) {
         try {
-            File dir = new File(System.getProperty("campus.home", "."), "logs");
+            File dir = new File(DBUtil.home(), "logs");
             if (!dir.exists() && !dir.mkdirs()) return;
             File f = new File(dir, "audit-fallback.log");
             try (PrintWriter w = new PrintWriter(new FileWriter(f, true))) {

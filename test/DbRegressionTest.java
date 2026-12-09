@@ -23,17 +23,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * 数据库回归测试：覆盖 bug.md 中与数据层相关的修复点。
  *
- * 安全约束：
- * - 只允许连接库名包含 "test" 的数据库，防止误连正式库造成数据污染；
- * - 所有测试数据在 finally 中清理；
- * - 运行前请先用 sql/schema.sql 建好测试库，例如：
- *     mysql -uroot -p -e "CREATE DATABASE campus_lost_found_test ..."
- *     mysql -uroot -p campus_lost_found_test < sql/schema.sql
+ * 使用嵌入式 H2，建议通过 -Dcampus.home 指向临时目录，避免污染正式数据：
+ *   java -Dcampus.home="%TEMP%\campus-lost-found-test" -cp "bin;lib/*" DbRegressionTest
  *
- * 运行：
- *   java -Dcampus.db.url="jdbc:mysql://localhost:3306/campus_lost_found_test?..." \
- *        -Dcampus.db.user=root -Dcampus.db.password=xxx \
- *        -cp "bin/classes;test-classes;lib/*" DbRegressionTest
+ * 测试数据会在 finally 中自动清理。
  */
 public class DbRegressionTest {
 
@@ -74,20 +67,14 @@ public class DbRegressionTest {
         System.exit(fail == 0 ? 0 : 1);
     }
 
-    /** 只允许连测试库 */
+    /** 确认本地数据库可用 */
     private static boolean guardDatabase() {
         try (Connection c = DBUtil.getConnection();
              Statement st = c.createStatement();
-             ResultSet rs = st.executeQuery("SELECT DATABASE()")) {
+             ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM user")) {
             rs.next();
-            String db = rs.getString(1);
-            if (db == null || !db.toLowerCase().contains("test")) {
-                System.out.println("拒绝执行：当前连接的是 [" + db + "]，"
-                        + "回归测试只允许连接库名包含 test 的数据库。");
-                System.out.println("请使用 -Dcampus.db.url=...campus_lost_found_test... 指定测试库。");
-                return false;
-            }
-            System.out.println("已连接测试库: " + db);
+            System.out.println("已连接本地数据库: " + DBUtil.configSource());
+            System.out.println("用户数: " + rs.getInt(1));
             return true;
         } catch (Exception e) {
             System.out.println("无法连接数据库: " + e.getMessage());

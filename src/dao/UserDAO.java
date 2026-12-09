@@ -24,26 +24,12 @@ import java.util.List;
  */
 public class UserDAO {
 
-    private static Boolean hasMustChangeColumn;
-
-    /** 是否已执行包含 must_change_pwd 的建表 / 迁移脚本（未执行时降级为不强制改密） */
-    private static synchronized boolean hasMustChangeColumn() {
-        if (hasMustChangeColumn == null) {
-            boolean found = false;
-            try (Connection c = DBUtil.getConnection();
-                 PreparedStatement ps = c.prepareStatement(
-                         "SELECT COUNT(*) FROM information_schema.COLUMNS "
-                       + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='user' "
-                       + "AND COLUMN_NAME='must_change_pwd'");
-                 ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                found = rs.getInt(1) > 0;
-            } catch (SQLException ignored) {
-                found = false;
-            }
-            hasMustChangeColumn = found;
-        }
-        return hasMustChangeColumn;
+    /**
+     * 建表脚本始终包含 must_change_pwd 字段（嵌入式数据库由程序自动初始化），
+     * 保留该方法是为了兼容旧数据结构。
+     */
+    private static boolean hasMustChangeColumn() {
+        return true;
     }
 
     private User mapRow(ResultSet rs) throws SQLException {

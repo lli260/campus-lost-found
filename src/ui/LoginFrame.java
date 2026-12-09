@@ -98,7 +98,7 @@ public class LoginFrame extends JFrame {
         p.add(feature("sparkle", "智能匹配推荐，同类同地自动配对"));
         p.add(Box.createVerticalGlue());
 
-        JLabel foot = new JLabel("Java Swing + MySQL · 期末课程设计");
+        JLabel foot = new JLabel("Java Swing + 内置数据库 · 期末课程设计");
         foot.setFont(Theme.small());
         foot.setForeground(new Color(0xA5B4FC));
         foot.setAlignmentX(Component.LEFT_ALIGNMENT);
