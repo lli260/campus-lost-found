@@ -36,7 +36,10 @@ public class DbRegressionTest {
     private static final String TAG = "【回归测试】";
 
     public static void main(String[] args) throws Exception {
-        if (!guardDatabase()) return;
+        if (!guardDatabase()) {
+            System.exit(1);
+            return;
+        }
 
         UserDAO userDAO = new UserDAO();
         ItemDAO itemDAO = new ItemDAO();
@@ -47,7 +50,8 @@ public class DbRegressionTest {
         User lisi = userDAO.findByUsername("lisi");
         User wangwu = userDAO.findByUsername("wangwu");
         if (admin == null || zhangsan == null || lisi == null || wangwu == null) {
-            System.out.println("缺少演示账号，请先执行 sql/schema.sql 初始化测试库");
+            System.out.println("缺少演示账号，请删除测试数据目录后重试（首次运行会自动初始化）");
+            System.exit(1);
             return;
         }
         int categoryId = firstCategoryId();

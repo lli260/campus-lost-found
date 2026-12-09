@@ -1,0 +1,15 @@
+# 统一换行：脚本在 Windows 上必须是 CRLF，源码与文档保持 LF
+* text=auto
+
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
+
+*.java  text eol=lf
+*.sql   text eol=lf
+*.md    text eol=lf
+
+*.jar   binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.exe   binary

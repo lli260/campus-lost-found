@@ -6,10 +6,13 @@ test-classes/
 sources.txt
 *.class
 
-# 运行时上传的图片
+# 运行时数据（数据库文件、上传图片、日志）
 images/
+*.mv.db
+*.trace.db
+logs/
 
-# 含数据库密码的本地配置（模板见 db.properties.example）
+# 本地配置（不应提交）
 db.properties
 
 # IDE

@@ -16,6 +16,10 @@ if errorlevel 1 (
 )
 del sources.txt
 
+rem 初始化脚本需要在 classpath 根目录（DBUtil 通过 /schema-h2.sql 读取）
+copy /y sql\schema-h2.sql bin\ >nul
+copy /y sql\seed-h2.sql bin\ >nul
+
 set TESTHOME=%TEMP%\campus-lost-found-test
 
 echo.

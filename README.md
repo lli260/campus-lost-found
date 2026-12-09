@@ -4,6 +4,20 @@ Java 期末课程设计：基于 **Java Swing + 嵌入式 H2 + JDBC** 的校园�
 
 > 📦 免安装单文件 exe 下载：<https://github.com/lli260/campus-lost-found/releases/latest>
 
+## 界面预览
+
+| 登录 | 首页 |
+|---|---|
+| ![登录](screenshots/01-login.png) | ![首页](screenshots/02-home.png) |
+
+| 信息大厅 | 物品详情（智能匹配） |
+|---|---|
+| ![信息大厅](screenshots/03-hall.png) | ![物品详情](screenshots/04-detail.png) |
+
+| 校园地图 | 数据统计 |
+|---|---|
+| ![校园地图](screenshots/10-map.png) | ![数据统计](screenshots/03-stats.png) |
+
 ## 功能清单
 
 | 模块 | 功能 |
@@ -53,10 +67,8 @@ Java 期末课程设计：基于 **Java Swing + 嵌入式 H2 + JDBC** 的校园�
 ### B. 源码方式运行（开发）
 
 双击 `compile.bat` 编译，再双击 `run.bat` 启动。数据库同样是嵌入式的，数据默认存放在
-`%LOCALAPPDATA%\CampusLostFound`，可用 `-Dcampus.home=目录` 覆盖。
-
-> `sql/schema.sql`、`sql/migrate.sql`、`db.properties.example` 是早期 MySQL 版遗留文件，仅作参考；
-> 当前版本使用 `sql/schema-h2.sql` + `sql/seed-h2.sql` 自动初始化，不再需要 MySQL。
+`%LOCALAPPDATA%\CampusLostFound`，可用 `-Dcampus.home=目录` 覆盖。首次运行会自动执行
+`sql/schema-h2.sql` 建表，并在空库时写入 `sql/seed-h2.sql` 演示数据，不需要任何数据库配置。
 
 ## 测试
 
@@ -94,8 +106,6 @@ campus-lost-found/
 ├── test.bat                    # 一键运行单元测试 + 数据库回归测试
 ├── sql/schema-h2.sql           # 嵌入式 H2 建表脚本（首次运行自动执行）
 ├── sql/seed-h2.sql             # 演示数据（仅在空库时写入）
-├── sql/schema.sql              # 早期 MySQL 版建库脚本（仅存档参考）
-├── sql/migrate.sql             # 早期 MySQL 版升级脚本（仅存档参考）
 ├── lib/h2-2.3.232.jar          # 嵌入式数据库驱动
 ├── resources/campus-map.jpg    # 校园地图底图（河南工业大学）
 ├── test/                       # 测试代码
@@ -165,3 +175,7 @@ pwsh -File packaging\build-exe.ps1
 1. `admin/123456` 登录 → 数据统计（图表）、用户管理、系统公告
 2. `zhangsan/123456` 登录 → **校园地图**（滚轮缩放、点击图钉看该处失物/拾物、右侧列表联动）→ 信息大厅双击"一串钥匙（带小熊挂件）"→ 展示智能匹配推荐
 3. zhangsan 发布一条"拾物招领"（用"地图选点"选地点，可带图片）→ 切换 `lisi/123456` 申请认领（填特征凭证）→ 回 zhangsan"我的发布 → 管理认领 → 通过"→ 物品变"已找回"→ 管理员统计页数字变化、日志留痕
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
